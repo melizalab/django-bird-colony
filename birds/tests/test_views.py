@@ -1163,6 +1163,25 @@ class TestPairingFormView(BasePairingTest):
         assert self.sire.event_set.count() == 4
         assert self.dam.event_set.count() == 4
 
+    def test_create_pairing_in_future(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        location = Location.objects.filter(nest=True).first()
+        response = self.client.post(
+            reverse("birds:new_pairing"),
+            {
+                "sire": self.sire.pk,
+                "dam": self.dam.pk,
+                "began_on": today() + dt_days(1),
+                "purpose": "evil",
+                "entered_by": self.test_user1.pk,
+                "location": location.pk,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_entry.html")
+        assert "began_on" in response.context["form"].errors
+        assert not Pairing.objects.active().exists()
+
     def test_close_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         new_pairing = Pairing.objects.create_with_events(
@@ -1240,6 +1259,30 @@ class TestPairingFormView(BasePairingTest):
         assertTemplateUsed(response, "birds/pairing_close.html")
         errors = response.context["form"].non_field_errors()
         assert "Ending date must be after beginning" in str(errors)
+        new_pairing.refresh_from_db()
+        assert new_pairing.ended_on is None
+
+    def test_close_pairing_in_future(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        new_pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(10),
+            purpose="new pairing",
+            entered_by=self.test_user1,
+            location=Location.objects.get(pk=1),
+        )
+        response = self.client.post(
+            reverse("birds:end_pairing", args=[new_pairing.pk]),
+            {
+                "ended_on": today() + dt_days(1),
+                "location": 1,
+                "entered_by": self.test_user1.pk,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_close.html")
+        assert "ended_on" in response.context["form"].errors
         new_pairing.refresh_from_db()
         assert new_pairing.ended_on is None
 

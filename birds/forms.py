@@ -79,8 +79,17 @@ class NewPairingForm(forms.Form):
         self.fields["sire"].queryset = qs.filter(sex=Animal.Sex.MALE)
         self.fields["dam"].queryset = qs.filter(sex=Animal.Sex.FEMALE)
 
+    def clean_began_on(self):
+        began_on = self.cleaned_data["began_on"]
+        if began_on > timezone.localdate():
+            raise forms.ValidationError(_("Start date cannot be in the future"))
+        return began_on
+
     def clean(self):
         data = super().clean()
+        # if began_on is missing or invalid, the field error is shown instead of
+        # checking for overlapping pairings
+        began_on = data.get("began_on")
         sire = data.get("sire")
         if sire is None:
             raise forms.ValidationError(_("Must provide a sire"))
@@ -92,17 +101,18 @@ class NewPairingForm(forms.Form):
             raise forms.ValidationError(_("Sire is not alive"))
         if sire.pairings().filter(ended_on__isnull=True).count():
             raise forms.ValidationError(_("Sire is already in an active pairing"))
-        sire_overlaps = sire.pairings().filter(
-            began_on__lte=data["began_on"], ended_on__gte=data["began_on"]
-        )
-        if sire_overlaps.count() > 0:
-            raise forms.ValidationError(
-                _(
-                    "Start date %(began_on)s overlaps with an existing pairing for sire: %(prev)s"
-                ),
-                code="invalid",
-                params=data | {"prev": sire_overlaps.first()},
+        if began_on is not None:
+            sire_overlaps = sire.pairings().filter(
+                began_on__lte=began_on, ended_on__gte=began_on
             )
+            if sire_overlaps.count() > 0:
+                raise forms.ValidationError(
+                    _(
+                        "Start date %(began_on)s overlaps with an existing pairing for sire: %(prev)s"
+                    ),
+                    code="invalid",
+                    params=data | {"prev": sire_overlaps.first()},
+                )
         dam = data.get("dam")
         if dam is None:
             raise forms.ValidationError(_("Must provide a dam"))
@@ -114,17 +124,18 @@ class NewPairingForm(forms.Form):
             raise forms.ValidationError(_("Dam is not alive"))
         if dam.pairings().filter(ended_on__isnull=True).count():
             raise forms.ValidationError(_("Dam is in an active pairing"))
-        dam_overlaps = dam.pairings().filter(
-            began_on__lte=data["began_on"], ended_on__gte=data["began_on"]
-        )
-        if dam_overlaps.count() > 0:
-            raise forms.ValidationError(
-                _(
-                    "Start date %(began_on)s overlaps with an existing pairing for dam: %(prev)s"
-                ),
-                code="invalid",
-                params=data | {"prev": dam_overlaps.first()},
+        if began_on is not None:
+            dam_overlaps = dam.pairings().filter(
+                began_on__lte=began_on, ended_on__gte=began_on
             )
+            if dam_overlaps.count() > 0:
+                raise forms.ValidationError(
+                    _(
+                        "Start date %(began_on)s overlaps with an existing pairing for dam: %(prev)s"
+                    ),
+                    code="invalid",
+                    params=data | {"prev": dam_overlaps.first()},
+                )
         return data
 
 
@@ -134,6 +145,12 @@ class EndPairingForm(forms.Form):
     entered_by = forms.ModelChoiceField(queryset=User.objects.filter(is_active=True))
     comment = forms.CharField(widget=forms.Textarea, required=False)
     remove_unhatched = forms.BooleanField(required=False)
+
+    def clean_ended_on(self):
+        ended_on = self.cleaned_data["ended_on"]
+        if ended_on > timezone.localdate():
+            raise forms.ValidationError(_("End date cannot be in the future"))
+        return ended_on
 
 
 class BreedingCheckForm(forms.Form):

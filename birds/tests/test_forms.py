@@ -17,6 +17,7 @@ from birds import forms as birds_forms
 from birds import models
 from birds.forms import (
     BreedingCheckForm,
+    EndPairingForm,
     NewAnimalForm,
     NewBandForm,
     NewPairingForm,
@@ -542,6 +543,57 @@ class TestNewPairingForm:
             form.non_field_errors()
         )
 
+    def test_without_began_on(self):
+        form = NewPairingForm(
+            {"sire": self.sire.pk, "dam": self.dam.pk, "entered_by": self.user.pk}
+        )
+        assert not form.is_valid()
+        assert "began_on" in form.errors
+
+    def test_began_on_in_future(self):
+        form = NewPairingForm(
+            {
+                "sire": self.sire,
+                "dam": self.dam,
+                "entered_by": self.user,
+                "began_on": today() + dt_days(1),
+            }
+        )
+        assert not form.is_valid()
+        assert "cannot be in the future" in str(form.errors["began_on"])
+
+    def test_began_on_in_past(self):
+        form = NewPairingForm(
+            {
+                "sire": self.sire,
+                "dam": self.dam,
+                "entered_by": self.user,
+                "began_on": today() - dt_days(100),
+            }
+        )
+        assert form.is_valid()
+
+
+@pytest.mark.django_db
+class TestEndPairingForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self):
+        self.user = models.get_sentinel_user()
+
+    @pytest.mark.parametrize("days_ago", [0, 100])
+    def test_ended_on_today_or_earlier(self, days_ago):
+        form = EndPairingForm(
+            {"ended_on": today() - dt_days(days_ago), "entered_by": self.user}
+        )
+        assert form.is_valid()
+
+    def test_ended_on_in_future(self):
+        form = EndPairingForm(
+            {"ended_on": today() + dt_days(1), "entered_by": self.user}
+        )
+        assert not form.is_valid()
+        assert "cannot be in the future" in str(form.errors["ended_on"])
+
 
 class TestBreedingCheckForm:
     @pytest.fixture(autouse=True)
@@ -876,15 +928,6 @@ class TestFormPinnedBugs:
         )
         pairing.close(ended_on, entered_by=self.user)
         return pairing
-
-    @pytest.mark.pinned_bug("NewPairingForm.clean() raises KeyError without began_on")
-    def test_new_pairing_without_began_on(self):
-        form = NewPairingForm(
-            {"sire": self.sire.pk, "dam": self.dam.pk, "entered_by": self.user.pk}
-        )
-        # BUG: should be invalid with a field error, not raise
-        with pytest.raises(KeyError, match="began_on"):
-            form.is_valid()
 
     @pytest.mark.pinned_bug(
         "NewPairingForm treats ended_on as inclusive, unlike Pairing.active()"

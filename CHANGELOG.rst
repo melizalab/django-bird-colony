@@ -9,6 +9,13 @@ version-bump commit for releases that were never tagged (most releases before
 0.15.1
 -------------------
 
+Changed
+~~~~~~~
+
+* The new pairing form doesn't accept a start date after today, and the end
+  pairing form doesn't accept an end date after today. Pairings with past
+  dates can still be entered, and the admin is not restricted.
+
 Fixed
 ~~~~~
 
@@ -35,6 +42,8 @@ Fixed
   closed with an end date in the future can't be closed again. Whether a
   pairing was already closed was decided from today's date. An end date that
   isn't after the start is reported before anything is saved.
+* The new pairing form shows an error for a missing or invalid start date
+  instead of failing with a server error.
 
 0.15.0
 -------------------
