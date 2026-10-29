@@ -5,7 +5,7 @@
 import datetime
 import warnings
 
-from django.test import TestCase
+import pytest
 
 from birds import models
 from birds.models import Animal, Location, Measure, Species
@@ -16,10 +16,9 @@ from birds.serializers import (
 warnings.filterwarnings("error")
 
 
-class EventSerializerTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    def setUp(self):
+class TestEventSerializer:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit):
         self.species = Species.objects.get(pk=1)
         self.bird = Animal.objects.create(species=self.species, sex=Animal.Sex.MALE)
         self.user = models.get_sentinel_user()
@@ -37,10 +36,10 @@ class EventSerializerTests(TestCase):
         }
 
         serializer = EventSerializer(data=event_data)
-        self.assertTrue(serializer.is_valid(), serializer.errors)
+        assert serializer.is_valid(), serializer.errors
 
         event = serializer.save(entered_by=self.user)
-        self.assertEqual(event.measurements.count(), 0)
+        assert event.measurements.count() == 0
 
     def test_event_serializer_with_measurements(self):
         # Test creating an event with no measurements
@@ -55,10 +54,10 @@ class EventSerializerTests(TestCase):
         }
 
         serializer = EventSerializer(data=event_data)
-        self.assertTrue(serializer.is_valid(), serializer.errors)
+        assert serializer.is_valid(), serializer.errors
 
         event = serializer.save(entered_by=self.user)
-        self.assertEqual(event.measurements.count(), 1)
+        assert event.measurements.count() == 1
 
     def test_update_event_with_measurements(self):
         measure = Measure.objects.get(pk=1)
@@ -71,6 +70,6 @@ class EventSerializerTests(TestCase):
             "measurements": [{"measure": measure.name, "value": 1234}],
         }
         serializer = EventSerializer(event, data=new_event_data, partial=True)
-        self.assertTrue(serializer.is_valid(), serializer.errors)
+        assert serializer.is_valid(), serializer.errors
         event = serializer.save()
-        self.assertEqual(event.measurements.count(), 1)
+        assert event.measurements.count() == 1

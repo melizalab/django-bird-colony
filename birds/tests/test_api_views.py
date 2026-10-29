@@ -5,10 +5,11 @@
 import datetime
 import warnings
 
+import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient
 
 from birds import models
 from birds.models import (
@@ -23,11 +24,10 @@ warnings.filterwarnings("error")
 User = get_user_model()
 
 
-class ApiViewTests(APITestCase):
-    fixtures = ["bird_colony_starter_kit"]
-    maxDiff = None
-
-    def setUp(self):
+class TestApiView:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit):
+        self.client = APIClient()
         self.species = Species.objects.get(pk=1)
         self.sire = Animal.objects.create(species=self.species, sex=Animal.Sex.MALE)
         self.dam = Animal.objects.create(species=self.species, sex=Animal.Sex.FEMALE)
@@ -55,16 +55,15 @@ class ApiViewTests(APITestCase):
 
     def test_bird_list_view(self):
         response = self.client.get(reverse("birds:animals_api"))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), self.n_birds)
-        self.assertEqual({bird["uuid"] for bird in response.data}, self.uuids)
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == self.n_birds
+        assert {bird["uuid"] for bird in response.data} == self.uuids
 
     def test_bird_detail_view(self):
         for child in self.children:
             response = self.client.get(reverse("birds:animal_api", args=[child.uuid]))
-            self.assertEqual(response.status_code, status.HTTP_200_OK)
-            self.assertDictEqual(
-                response.data,
+            assert response.status_code == status.HTTP_200_OK
+            assert response.data == (
                 response.data
                 | {
                     "uuid": str(child.uuid),
@@ -75,13 +74,12 @@ class ApiViewTests(APITestCase):
                     "age_days": self.age.days,
                     "last_location": self.location.name,
                     "alive": True,
-                },
+                }
             )
         for parent in (self.sire, self.dam):
             response = self.client.get(reverse("birds:animal_api", args=[parent.uuid]))
-            self.assertEqual(response.status_code, status.HTTP_200_OK)
-            self.assertDictEqual(
-                response.data,
+            assert response.status_code == status.HTTP_200_OK
+            assert response.data == (
                 response.data
                 | {
                     "uuid": str(parent.uuid),
@@ -92,59 +90,55 @@ class ApiViewTests(APITestCase):
                     "age_days": None,
                     "last_location": None,
                     "alive": False,
-                },
+                }
             )
 
     def test_bird_children_list_view(self):
         response = self.client.get(reverse("birds:children_api", args=[self.sire.uuid]))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
-        self.assertEqual(
-            {bird["uuid"] for bird in response.data},
-            {str(child.uuid) for child in self.children},
-        )
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 2
+        assert {bird["uuid"] for bird in response.data} == {
+            str(child.uuid) for child in self.children
+        }
         response = self.client.get(reverse("birds:children_api", args=[self.dam.uuid]))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
-        self.assertEqual(
-            {bird["uuid"] for bird in response.data},
-            {str(child.uuid) for child in self.children},
-        )
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 2
+        assert {bird["uuid"] for bird in response.data} == {
+            str(child.uuid) for child in self.children
+        }
         for child in self.children:
             response = self.client.get(reverse("birds:children_api", args=[child.uuid]))
-            self.assertEqual(response.status_code, status.HTTP_200_OK)
-            self.assertEqual(len(response.data), 0)
+            assert response.status_code == status.HTTP_200_OK
+            assert len(response.data) == 0
 
     def test_event_list_view(self):
         response = self.client.get(reverse("birds:events_api"))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 2
         for ret in response.data:
-            self.assertDictEqual(
-                ret,
+            assert ret == (
                 ret
                 | {
                     "date": str(self.birthday),
                     "status": self.event_type.name,
                     "location": self.location.name,
-                },
+                }
             )
 
     def test_event_list_with_animal(self):
         response = self.client.get(
             reverse("birds:events_api", args=[self.children[0].uuid])
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 1
         ret = response.data[0]
-        self.assertDictEqual(
-            ret,
+        assert ret == (
             ret
             | {
                 "date": str(self.birthday),
                 "status": self.event_type.name,
                 "location": self.location.name,
-            },
+            }
         )
 
     def test_event_list_with_measurements_view(self):
@@ -154,12 +148,10 @@ class ApiViewTests(APITestCase):
         measure = Measure.objects.get(name="weight")
         _ = bird.add_measurements([(measure, value)], date=date, entered_by=self.user)
         response = self.client.get(reverse("birds:events_api"), data={"date": date})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 1
         ret = response.data[0]["measurements"]
-        self.assertCountEqual(
-            ret, [{"measure": "weight", "value": value, "units": "g"}]
-        )
+        assert ret == [{"measure": "weight", "value": value, "units": "g"}]
 
     def test_create_event_requires_login(self):
         response = self.client.post(
@@ -167,7 +159,7 @@ class ApiViewTests(APITestCase):
             {},
             format="json",
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_create_event(self):
         bird = self.sire
@@ -190,7 +182,7 @@ class ApiViewTests(APITestCase):
             },
             format="json",
         )
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        assert response.status_code == status.HTTP_201_CREATED
 
     def test_update_event(self):
         bird = self.children[0]
@@ -207,10 +199,10 @@ class ApiViewTests(APITestCase):
             {"measurements": [measurement]},
             format="json",
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertDictEqual(
-            response.data["measurements"][0],
-            response.data["measurements"][0] | measurement,
+        assert response.status_code == status.HTTP_200_OK
+        assert (
+            response.data["measurements"][0]
+            == response.data["measurements"][0] | measurement
         )
 
     def test_measurement_list_view(self):
@@ -221,11 +213,10 @@ class ApiViewTests(APITestCase):
             event=event, type=measure, value=10.123
         )
         response = self.client.get(reverse("birds:measurements_api"))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 1
         ret = response.data[0]
-        self.assertDictEqual(
-            ret,
+        assert ret == (
             ret
             | {
                 "animal": bird.uuid,
@@ -233,17 +224,17 @@ class ApiViewTests(APITestCase):
                 "measure": measure.name,
                 "value": measurement.value,
                 "units": measure.unit_sym,
-            },
+            }
         )
 
     def test_pedigree_view(self):
         response = self.client.get(reverse("birds:pedigree_api"))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        # self.assertIsInstance(response, StreamingHttpResponse)
+        assert response.status_code == status.HTTP_200_OK
+        # assert isinstance(response, StreamingHttpResponse)
         # data = list(response.streaming_content)
         # pedigree will include parents even though they aren't alive
-        self.assertEqual(len(response.data), self.n_birds)
-        self.assertEqual({d["uuid"] for d in response.data}, self.uuids)
+        assert len(response.data) == self.n_birds
+        assert {d["uuid"] for d in response.data} == self.uuids
         for bird in response.data:
-            self.assertEqual(bird["inbreeding"], 0.0)
+            assert bird["inbreeding"] == 0.0
         # needs more testing - should be in creation order, with correct relationships

@@ -5,11 +5,14 @@
 import datetime
 import uuid
 import warnings
+from collections import Counter
+from operator import itemgetter
 
+import pytest
 from django.contrib.auth import get_user_model
-from django.test import TestCase
 from django.urls import reverse
 from django.utils.timezone import make_aware
+from pytest_django.asserts import assertRedirects, assertTemplateUsed
 
 from birds import models
 from birds.models import (
@@ -41,20 +44,19 @@ def dt_days(days: int) -> datetime.timedelta:
     return datetime.timedelta(days=days)
 
 
-class BaseColonyTest(TestCase):
+class BaseColonyTest:
     """Base class for tests that need a pre-populated colony"""
 
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         species = Species.objects.get(pk=1)
         band_color = Color.objects.get(pk=1)
         measure = Measure.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -64,8 +66,8 @@ class BaseColonyTest(TestCase):
             band_color=band_color,
             band_number=1,
         )
-        cls.sire.add_measurements([(measure, 15.0)], today(), user)
-        cls.dam = Animal.objects.create_with_event(
+        self.sire.add_measurements([(measure, 15.0)], today(), user)
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -75,16 +77,16 @@ class BaseColonyTest(TestCase):
             band_color=band_color,
             band_number=2,
         )
-        cls.n_children = 10
-        cls.n_eggs = 5
-        cls.nest = Location.objects.filter(nest=True).first()
+        self.n_children = 10
+        self.n_eggs = 5
+        self.nest = Location.objects.filter(nest=True).first()
         pairing = Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+            sire=self.sire,
+            dam=self.dam,
             began_on=birthday + dt_days(80),
             purpose="old pairing",
             entered_by=user,
-            location=cls.nest,
+            location=self.nest,
         )
         pairing.close(
             ended_on=birthday + dt_days(120),
@@ -92,248 +94,251 @@ class BaseColonyTest(TestCase):
             location=Location.objects.get(pk=1),
             comment="ended old pairing",
         )
-        for i in range(cls.n_children):
+        for i in range(self.n_children):
             _child = Animal.objects.create_from_parents(
-                sire=cls.sire,
-                dam=cls.dam,
+                sire=self.sire,
+                dam=self.dam,
                 date=birthday + datetime.timedelta(days=90 + i),
                 status=status,
                 entered_by=user,
-                location=cls.nest,
+                location=self.nest,
                 description="for unto us a child is born",
                 sex=Animal.Sex.UNKNOWN_SEX,
                 band_color=band_color,
                 band_number=10 + i,
             )
-        cls.pairing = Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+        self.pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
             began_on=today() - dt_days(20),
             purpose="new pairing",
             entered_by=user,
-            location=cls.nest,
+            location=self.nest,
         )
         status = models.get_unborn_creation_event_type()
-        for i in range(cls.n_eggs):
+        for i in range(self.n_eggs):
             _child = Animal.objects.create_from_parents(
-                sire=cls.sire,
-                dam=cls.dam,
+                sire=self.sire,
+                dam=self.dam,
                 date=today() - datetime.timedelta(days=i),
                 status=status,
                 entered_by=user,
-                location=cls.nest,
+                location=self.nest,
                 description=f"egg {i} laid",
                 sex=Animal.Sex.UNKNOWN_SEX,
             )
 
 
-class MiscellaneousViewTests(TestCase):
+class TestMiscellaneousView:
+    @pytest.fixture(autouse=True)
+    def setup(self, db, client):
+        self.client = client
+
     def test_index(self):
         response = self.client.get(reverse("birds:index"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
 
-class AnimalViewTests(BaseColonyTest):
+class TestAnimalView(BaseColonyTest):
     def test_list_view_url_exists_at_desired_location(self):
         response = self.client.get("/birds/animals/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_list_view_contains_all_animals(self):
         response = self.client.get(reverse("birds:animals"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            len(response.context["animal_list"]), 2 + self.n_children + self.n_eggs
-        )
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 2 + self.n_children + self.n_eggs
 
     def test_living_list_view(self):
         response = self.client.get(reverse("birds:animals") + "?living=True")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
-        self.assertDictEqual(response.context["query"], {"living": ["True"]})
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 2 + self.n_children
+        assert response.context["query"] == {"living": ["True"]}
 
     def test_list_view_filter_by_band_color(self):
         response = self.client.get(reverse("birds:animals") + "?color=blue")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 2 + self.n_children
         response = self.client.get(reverse("birds:animals") + "?color=red")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 0)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 0
 
     def test_list_view_filter_by_band_abbrv(self):
         response = self.client.get(reverse("birds:animals") + "?color=B")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 2 + self.n_children
         response = self.client.get(reverse("birds:animals") + "?color=R")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 0)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 0
 
     def test_bird_detail_404_invalid_bird_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:animal", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_parent_detail_view_url_exists_at_desired_location(self):
         url = f"/birds/animals/{self.sire.uuid}/"
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_parent_detail_view_contains_all_related_objects(self):
         response = self.client.get(reverse("birds:animal", args=[self.sire.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), self.n_children)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == self.n_children
         # one hatch, old pairing started and ended, new pairing started, measurement
-        self.assertEqual(len(response.context["event_list"]), 5)
-        self.assertEqual(len(response.context["pairing_list"]), 2)
-        self.assertEqual(len(response.context["animal_measurements"]), 1)
+        assert len(response.context["event_list"]) == 5
+        assert len(response.context["pairing_list"]) == 2
+        assert len(response.context["animal_measurements"]) == 1
 
     def test_child_detail_view_contains_all_related_objects(self):
         child = self.sire.children.first()
         response = self.client.get(reverse("birds:animal", args=[child.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["animal_list"]), 0)
+        assert response.status_code == 200
+        assert len(response.context["animal_list"]) == 0
         # one event for hatch, no pairings, no measurements
-        self.assertEqual(len(response.context["event_list"]), 1)
-        self.assertEqual(len(response.context["pairing_list"]), 0)
-        self.assertEqual(len(response.context["animal_measurements"]), 0)
+        assert len(response.context["event_list"]) == 1
+        assert len(response.context["pairing_list"]) == 0
+        assert len(response.context["animal_measurements"]) == 0
 
 
-class EventViewTests(BaseColonyTest):
+class TestEventView(BaseColonyTest):
     def test_event_view_url_exists_at_desired_location(self):
         response = self.client.get("/birds/events/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_event_view_contains_all_events(self):
         response = self.client.get(reverse("birds:events"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         # one event per animal + 3 events per parent for pairing start/end + 1
         # event for sire measurement
         #
-        self.assertEqual(
-            len(response.context["event_list"]),
-            2 + self.n_children + self.n_eggs + 6 + 1,
+        assert (
+            len(response.context["event_list"])
+            == 2 + self.n_children + self.n_eggs + 6 + 1
         )
 
     def test_bird_events_404_invalid_bird_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:events", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_parent_event_list_at_correct_url(self):
         url = f"/birds/animals/{self.sire.uuid}/events/"
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_animal_event_view_contains_all_related_objects(self):
         response = self.client.get(reverse("birds:events", args=[self.sire.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["event_list"]), 5)
+        assert response.status_code == 200
+        assert len(response.context["event_list"]) == 5
         response = self.client.get(reverse("birds:events", args=[self.dam.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["event_list"]), 4)
+        assert response.status_code == 200
+        assert len(response.context["event_list"]) == 4
 
     def test_location_event_view(self):
         response = self.client.get(reverse("birds:events", args=[self.nest.id]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["event_list"]), 19)
+        assert response.status_code == 200
+        assert len(response.context["event_list"]) == 19
 
 
-class MeasurmentViewTests(BaseColonyTest):
+class TestMeasurementView(BaseColonyTest):
     def test_measurement_view_url_exists_at_desired_location(self):
         response = self.client.get("/birds/measurements/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_measurement_view_contains_all_events(self):
         response = self.client.get(reverse("birds:measurements"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         # one event for sire, none for dam
-        self.assertEqual(len(response.context["measurement_list"]), 1)
+        assert len(response.context["measurement_list"]) == 1
 
     def test_bird_measurements_404_invalid_bird_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:measurements", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_parent_measurement_list_at_correct_url(self):
         url = f"/birds/animals/{self.sire.uuid}/measurements/"
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_animal_measurement_view_contains_all_related_objects(self):
         response = self.client.get(reverse("birds:measurements", args=[self.sire.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["measurement_list"]), 1)
+        assert response.status_code == 200
+        assert len(response.context["measurement_list"]) == 1
 
 
-class PairingViewTests(BaseColonyTest):
+class TestPairingView(BaseColonyTest):
     def test_pairing_list_url_exists_at_desired_location(self):
         response = self.client.get("/birds/pairings/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_pairing_list_contains_all_pairings(self):
         response = self.client.get(reverse("birds:pairings"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["pairing_list"]), 2)
+        assert response.status_code == 200
+        assert len(response.context["pairing_list"]) == 2
 
     def test_active_pairing_list_url_exists_at_desired_location(self):
         response = self.client.get("/birds/pairings/active/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_active_pairing_list_contains_only_active_pairings(self):
         response = self.client.get(reverse("birds:pairings_active"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["pairing_list"]), 1)
+        assert response.status_code == 200
+        assert len(response.context["pairing_list"]) == 1
 
     def test_pairing_detail_404_invalid_id(self):
         n_pairings = Pairing.objects.count()
         response = self.client.get(reverse("birds:pairing", args=[n_pairings + 1]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_pairing_detail_view_url_exists_at_desired_location(self):
         pairing_id = self.pairing.id
         url = f"/birds/pairings/{pairing_id}/"
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
 
-class LocationViewTests(BaseColonyTest):
+class TestLocationView(BaseColonyTest):
     def test_location_list_url_exists_at_desired_location(self):
         response = self.client.get("/birds/locations/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_location_list_contains_all_locations(self):
         response = self.client.get(reverse("birds:locations"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         room_groups = response.context["room_groups"]
-        self.assertEqual(len(room_groups), 1)
-        self.assertEqual(len(room_groups[0]["locations"]), 2)
+        assert len(room_groups) == 1
+        assert len(room_groups[0]["locations"]) == 2
 
     def test_location_detail_404_invalid_id(self):
         response = self.client.get(reverse("birds:location", args=[99]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_location_detail_view_contains_all_living_birds(self):
         response = self.client.get(reverse("birds:location", args=[self.nest.id]))
-        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
+        assert len(response.context["animal_list"]) == 2 + self.n_children
 
 
-class TagViewTest(BaseColonyTest):
-    def setUp(self):
+class TestTagView(BaseColonyTest):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         self.test_tag = Tag.objects.create(
             name="testtag", description="a test tag, for testing"
         )
 
     def test_tag_list_url_exists_at_desired_location(self):
         response = self.client.get("/birds/tags/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_tag_list_contains_all_tags(self):
         response = self.client.get(reverse("birds:tags"))
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(response.context["tag_list"], [self.test_tag])
+        assert response.status_code == 200
+        assert Counter(response.context["tag_list"]) == Counter([self.test_tag])
 
     def test_tag_detail_404_invalid_id(self):
         response = self.client.get(reverse("birds:tag", args=[100223]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_tag_detail_view_contains_all_tagged_birds(self):
         species = Species.objects.get(pk=1)
@@ -341,11 +346,12 @@ class TagViewTest(BaseColonyTest):
         animal.tags.set([self.test_tag])
         animal.save()
         response = self.client.get(reverse("birds:tag", args=[self.test_tag.id]))
-        self.assertCountEqual(response.context["animal_list"], [animal])
+        assert Counter(response.context["animal_list"]) == Counter([animal])
 
 
-class TagToggleViewTest(BaseColonyTest):
-    def setUp(self):
+class TestTagToggleView(BaseColonyTest):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         species = Species.objects.get(pk=1)
         self.tag1 = Tag.objects.create(
             name="testtag", description="a test tag, for testing"
@@ -364,8 +370,8 @@ class TagToggleViewTest(BaseColonyTest):
         response = self.client.post(
             reverse("birds:toggle_tag", args=[self.animal.uuid, self.tag1.id]), {}
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_tag_toggle_404_invalid_animal(self):
         id = uuid.uuid4()
@@ -373,47 +379,47 @@ class TagToggleViewTest(BaseColonyTest):
         response = self.client.post(
             reverse("birds:toggle_tag", args=[id, self.tag1.id]), {}
         )
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_tag_toggle_404_invalid_tag(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
             reverse("birds:toggle_tag", args=[self.animal.uuid, 2000]), {}
         )
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_tag_toggle_off(self):
-        self.assertTrue(self.tag1 in self.animal.tags.all())
+        assert self.tag1 in self.animal.tags.all()
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
             reverse("birds:toggle_tag", args=[self.animal.uuid, self.tag1.id]), {}
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/partials/tag_list.html")
-        self.assertTrue(self.tag1 not in self.animal.tags.all())
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/partials/tag_list.html")
+        assert self.tag1 not in self.animal.tags.all()
 
     def test_tag_toggle_on(self):
-        self.assertTrue(self.tag2 not in self.animal.tags.all())
+        assert self.tag2 not in self.animal.tags.all()
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
             reverse("birds:toggle_tag", args=[self.animal.uuid, self.tag2.id]), {}
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/partials/tag_list.html")
-        self.assertTrue(self.tag2 in self.animal.tags.all())
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/partials/tag_list.html")
+        assert self.tag2 in self.animal.tags.all()
 
     def test_tag_create_requires_login(self):
         response = self.client.post(
             reverse("birds:create_tag", args=[self.animal.uuid]), {}
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_tag_create_404_invalid_animal(self):
         id = uuid.uuid4()
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:create_tag", args=[id]), {})
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_tag_create(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -421,25 +427,25 @@ class TagToggleViewTest(BaseColonyTest):
             reverse("birds:create_tag", args=[self.animal.uuid]),
             {"name": "testtag3", "description": "a new tag"},
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/partials/tag_list.html")
-        self.assertEqual(response.context["animal"], self.animal)
-        self.assertEqual(len(response.context["all_tags"]), 3)
-        self.assertTrue(self.animal.tags.filter(name="testtag3").exists())
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/partials/tag_list.html")
+        assert response.context["animal"] == self.animal
+        assert len(response.context["all_tags"]) == 3
+        assert self.animal.tags.filter(name="testtag3").exists()
 
 
-class BreedingReportTests(BaseColonyTest):
+class TestBreedingReport(BaseColonyTest):
     def test_breeding_report_url_exists_at_desired_location(self):
         response = self.client.get("/birds/summary/breeding/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_breeding_report_default_dates(self):
         response = self.client.get(reverse("birds:breeding-summary"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         dates = response.context["dates"]
-        self.assertEqual(len(dates), 5)
-        self.assertEqual(dates[0], today() - dt_days(4))
-        self.assertEqual(dates[-1], today())
+        assert len(dates) == 5
+        assert dates[0] == today() - dt_days(4)
+        assert dates[-1] == today()
 
     def test_nest_check_list(self):
         nest_check = NestCheck.objects.create(
@@ -448,22 +454,21 @@ class BreedingReportTests(BaseColonyTest):
             comments="much nesting",
         )
         response = self.client.get(reverse("birds:breeding-summary"))
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(response.context["checks"], [nest_check])
+        assert response.status_code == 200
+        assert Counter(response.context["checks"]) == Counter([nest_check])
 
     def test_nest_report_bird_counts(self):
         response = self.client.get(reverse("birds:breeding-summary"))
         pairing = response.context["pairs"][0]
-        self.assertEqual(pairing["pair"], self.pairing)
+        assert pairing["pair"] == self.pairing
         for i, day in enumerate(pairing["counts"]):
-            self.assertDictEqual(day, {"egg": i + 1})
+            assert day == {"egg": i + 1}
 
 
-class EventSummaryTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestEventSummary:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         # can't use BaseColonyTest because we need to make sure the events land
         # in specific months
         date = today()
@@ -476,10 +481,10 @@ class EventSummaryTests(TestCase):
         hatch_status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
-        cls.species = Species.objects.get(pk=1)
+        self.species = Species.objects.get(pk=1)
         birthday = date - dt_days(365)
-        cls.sire = Animal.objects.create_with_event(
-            species=cls.species,
+        self.sire = Animal.objects.create_with_event(
+            species=self.species,
             status=hatch_status,
             date=birthday,
             entered_by=user,
@@ -487,8 +492,8 @@ class EventSummaryTests(TestCase):
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
-            species=cls.species,
+        self.dam = Animal.objects.create_with_event(
+            species=self.species,
             status=hatch_status,
             date=birthday,
             entered_by=user,
@@ -498,8 +503,8 @@ class EventSummaryTests(TestCase):
         )
         # move the parents in at the start of last month
         Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+            sire=self.sire,
+            dam=self.dam,
             began_on=start_of_last_month,
             purpose="pairing",
             entered_by=user,
@@ -508,8 +513,8 @@ class EventSummaryTests(TestCase):
         # add some eggs last month
         for i in range(4):
             _child = Animal.objects.create_from_parents(
-                sire=cls.sire,
-                dam=cls.dam,
+                sire=self.sire,
+                dam=self.dam,
                 date=end_of_last_month - datetime.timedelta(days=i),
                 status=laid_status,
                 entered_by=user,
@@ -519,7 +524,7 @@ class EventSummaryTests(TestCase):
                 band_number=10 + i,
             )
         # make the eggs hatch this month
-        for child in cls.sire.children.all():
+        for child in self.sire.children.all():
             Event.objects.create(
                 animal=child,
                 status=hatch_status,
@@ -530,14 +535,14 @@ class EventSummaryTests(TestCase):
     def test_event_summary_url_exists_at_desired_location(self):
         date = today()
         response = self.client.get(f"/birds/summary/events/{date.year}/{date.month}/")
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_event_summary_404_at_nonsense_dates(self):
         date = today()
         response = self.client.get(f"/birds/summary/events/{date.year}/13/")
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
         response = self.client.get(f"/birds/summary/events/{date.year}/0/")
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_event_summary_previous_month(self):
         date = today()
@@ -549,18 +554,19 @@ class EventSummaryTests(TestCase):
                 args=[end_of_last_month.year, end_of_last_month.month],
             )
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(
-            list(response.context["event_totals"]),
+        assert response.status_code == 200
+        by_status = itemgetter("status__name")
+        assert sorted(response.context["event_totals"], key=by_status) == sorted(
             [
                 {"status__name": "moved", "count": 2},
                 {"status__name": "laid", "count": 4},
             ],
+            key=by_status,
         )
-        self.assertEqual(len(response.context["bird_counts"]), 1)
+        assert len(response.context["bird_counts"]) == 1
         zf_counts = response.context["bird_counts"][0]
-        self.assertEqual(zf_counts[0], self.species.common_name)
-        self.assertListEqual(zf_counts[1], [("adult", {"M": 1, "F": 1})])
+        assert zf_counts[0] == self.species.common_name
+        assert zf_counts[1] == [("adult", {"M": 1, "F": 1})]
 
     def test_event_summary_current_month(self):
         date = today()
@@ -570,40 +576,36 @@ class EventSummaryTests(TestCase):
                 args=[date.year, date.month],
             )
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(
-            list(response.context["event_totals"]),
-            [
-                {"status__name": "hatched", "count": 4},
-            ],
-        )
-        self.assertEqual(len(response.context["bird_counts"]), 1)
+        assert response.status_code == 200
+        assert list(response.context["event_totals"]) == [
+            {"status__name": "hatched", "count": 4},
+        ]
+        assert len(response.context["bird_counts"]) == 1
         zf_counts = response.context["bird_counts"][0]
-        self.assertEqual(zf_counts[0], self.species.common_name)
+        assert zf_counts[0] == self.species.common_name
         # the chicks age group will depend on how many days it's been since the
         # start of the month
         expected_chick_age_group = (
             self.species.age_set.filter(min_days__lt=date.day).first().name
         )
-        self.assertListEqual(
-            zf_counts[1],
-            [("adult", {"M": 1, "F": 1}), (expected_chick_age_group, {"U": 4})],
-        )
+        assert zf_counts[1] == [
+            ("adult", {"M": 1, "F": 1}),
+            (expected_chick_age_group, {"U": 4}),
+        ]
 
 
-class SampleViewTests(TestCase):
+class TestSampleView:
     # fixture gives us a couple sample types and a sample location
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
         band_color = Color.objects.get(pk=1)
-        cls.bird = Animal.objects.create_with_event(
+        self.bird = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -613,16 +615,17 @@ class SampleViewTests(TestCase):
             band_color=band_color,
             band_number=1,
         )
-        cls.sample = Sample.objects.create(
+        self.sample = Sample.objects.create(
             type=SampleType.objects.get(pk=1),
-            animal=cls.bird,
+            animal=self.bird,
             location=SampleLocation.objects.get(pk=1),
             attributes={"for testing": True},
             date=today(),
             collected_by=user,
         )
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
         )
@@ -630,38 +633,36 @@ class SampleViewTests(TestCase):
 
     def test_sample_type_list_view(self):
         response = self.client.get(reverse("birds:sampletypes"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_sample_list_view(self):
         response = self.client.get(reverse("birds:samples"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         all_samples = response.context["sample_list"]
         response = self.client.get(reverse("birds:samples", args=[self.bird.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertCountEqual(all_samples, response.context["sample_list"])
+        assert response.status_code == 200
+        assert Counter(all_samples) == Counter(response.context["sample_list"])
 
     def test_sample_list_404_invalid_bird_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:samples", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_detail_404_invalid_sample_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:sample", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_new_sample_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:new_sample", args=[self.bird.uuid]))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_new_sample_initial_values(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_sample", args=[self.bird.uuid]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.context["form"].initial["collected_by"], self.test_user1
-        )
+        assert response.status_code == 200
+        assert response.context["form"].initial["collected_by"] == self.test_user1
 
     def test_new_sample(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -674,16 +675,16 @@ class SampleViewTests(TestCase):
                 "collected_by": self.test_user1.id,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.bird.uuid]))
-        self.assertEqual(self.bird.sample_set.count(), 2)
-        self.assertEqual(self.sample.type.sample_set.count(), 2)
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.bird.uuid]))
+        assert self.bird.sample_set.count() == 2
+        assert self.sample.type.sample_set.count() == 2
 
 
-class NewAnimalFormViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    def setUp(self):
+class TestNewAnimalFormView:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit, client):
+        self.client = client
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -692,13 +693,13 @@ class NewAnimalFormViewTests(TestCase):
 
     def test_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:new_animal"))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_animal"))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
         # TODO only status types that add should be given as options
         Status.objects.filter(adds=True)
 
@@ -720,12 +721,12 @@ class NewAnimalFormViewTests(TestCase):
                 "user": self.test_user1.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
+        assert response.status_code == 302
         animal = Animal.objects.get(band_number=10)
-        self.assertTrue(animal.life_history.is_alive())
+        assert animal.life_history.is_alive()
         # one event for transfer and one for banding
-        self.assertEqual(animal.event_set.count(), 2)
-        self.assertRedirects(response, reverse("birds:animal", args=[animal.uuid]))
+        assert animal.event_set.count() == 2
+        assertRedirects(response, reverse("birds:animal", args=[animal.uuid]))
 
     def test_hatch_creates_bird_and_events(self):
         status = models.get_birth_event_type()
@@ -764,18 +765,18 @@ class NewAnimalFormViewTests(TestCase):
                 "user": self.test_user1.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
+        assert response.status_code == 302
         animal = Animal.objects.get(band_number=10)
-        self.assertTrue(animal.life_history.is_alive())
+        assert animal.life_history.is_alive()
         # one event for transfer and one for banding
-        self.assertEqual(animal.event_set.count(), 2)
-        self.assertRedirects(response, reverse("birds:animal", args=[animal.uuid]))
+        assert animal.event_set.count() == 2
+        assertRedirects(response, reverse("birds:animal", args=[animal.uuid]))
 
 
-class NewBandFormViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    def setUp(self):
+class TestNewBandFormView:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit, client):
+        self.client = client
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -787,13 +788,13 @@ class NewBandFormViewTests(TestCase):
 
     def test_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:new_band", args=[self.animal.uuid]))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_band", args=[self.animal.uuid]))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_update_band(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -806,17 +807,17 @@ class NewBandFormViewTests(TestCase):
                 "user": self.test_user1.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
         animal = Animal.objects.get(band_number=10)
-        self.assertEqual(animal.sex, "M")
-        self.assertEqual(animal.event_set.count(), 1)
+        assert animal.sex == "M"
+        assert animal.event_set.count() == 1
 
 
-class UpdateSexFormViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    def setUp(self):
+class TestUpdateSexFormView:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit, client):
+        self.client = client
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -828,22 +829,22 @@ class UpdateSexFormViewTests(TestCase):
 
     def test_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:set_sex", args=[self.animal.uuid]))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:set_sex", args=[self.animal.uuid]))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_404_invalid_bird_id(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:set_sex", args=[id]))
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_set_sex(self):
-        self.assertEqual(self.animal.sex, "U")
+        assert self.animal.sex == "U"
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
             reverse("birds:set_sex", args=[self.animal.uuid]),
@@ -853,17 +854,17 @@ class UpdateSexFormViewTests(TestCase):
                 "entered_by": self.test_user1.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
         animal = Animal.objects.first()
-        self.assertEqual(animal.sex, "M")
-        self.assertEqual(animal.event_set.count(), 1)
+        assert animal.sex == "M"
+        assert animal.event_set.count() == 1
 
 
-class EventFormViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    def setUp(self):
+class TestEventFormView:
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit, client):
+        self.client = client
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -884,20 +885,20 @@ class EventFormViewTests(TestCase):
         response = self.client.get(
             reverse("birds:event_entry", args=[self.animal.uuid])
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(
             reverse("birds:event_entry", args=[self.animal.uuid])
         )
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_add_event(self):
         animal = Animal.objects.get(pk=self.animal.pk)
-        self.assertEqual(animal.event_set.count(), 1)
-        self.assertTrue(animal.history.is_alive())
+        assert animal.event_set.count() == 1
+        assert animal.history.is_alive()
         status = Status.objects.get(name=models.DEATH_EVENT_NAME)
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
@@ -909,15 +910,15 @@ class EventFormViewTests(TestCase):
                 "entered_by": self.test_user1.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
-        self.assertEqual(self.animal.event_set.count(), 2)
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert self.animal.event_set.count() == 2
         animal = Animal.objects.get(pk=self.animal.pk)
-        self.assertFalse(animal.history.is_alive())
+        assert not animal.history.is_alive()
 
     def test_add_event_with_measurements(self):
-        self.assertEqual(self.animal.event_set.count(), 1)
-        self.assertEqual(self.animal.measurements().count(), 0)
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 0
         status = Status.objects.get(name=models.NOTE_EVENT_NAME)
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
@@ -933,25 +934,19 @@ class EventFormViewTests(TestCase):
                 "measurements-0-value": 20.0,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
-        self.assertEqual(self.animal.event_set.count(), 2)
-        self.assertEqual(
-            self.animal.measurements().count(),
-            1,
-            "wrong number of latest measurements for the animal",
-        )
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert self.animal.event_set.count() == 2
+        assert (
+            self.animal.measurements().count() == 1
+        ), "wrong number of latest measurements for the animal"
         event = self.animal.event_set.latest()
-        self.assertEqual(
-            event.measurements.count(),
-            1,
-            "wrong number of measurements associated with the event",
-        )
-        self.assertEqual(
-            event.measurements.first().value,
-            20.0,
-            "not the expected measurement value",
-        )
+        assert (
+            event.measurements.count() == 1
+        ), "wrong number of measurements associated with the event"
+        assert (
+            event.measurements.first().value == 20.0
+        ), "not the expected measurement value"
 
     def test_edit_event(self):
         event = self.animal.event_set.first()
@@ -967,15 +962,15 @@ class EventFormViewTests(TestCase):
                 "description": "updated",
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
         event = self.animal.event_set.first()
-        self.assertEqual(event.date, new_date)
-        self.assertEqual(event.description, "updated")
+        assert event.date == new_date
+        assert event.description == "updated"
 
     def test_add_measurement_to_event(self):
-        self.assertEqual(self.animal.event_set.count(), 1)
-        self.assertEqual(self.animal.measurements().count(), 0)
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 0
         event = self.animal.event_set.first()
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
@@ -991,18 +986,18 @@ class EventFormViewTests(TestCase):
                 "measurements-0-value": 20.0,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
-        self.assertEqual(self.animal.event_set.count(), 1)
-        self.assertEqual(self.animal.measurements().count(), 1)
-        self.assertEqual(self.animal.event_set.first().measurements.first().value, 20.0)
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 1
+        assert self.animal.event_set.first().measurements.first().value == 20.0
 
     def test_remove_measurement_from_event(self):
         event = self.animal.event_set.first()
         measure = Measure.objects.get(pk=1)
         _ = Measurement.objects.create(event=event, type=measure, value=15.0)
-        self.assertEqual(self.animal.event_set.count(), 1)
-        self.assertEqual(self.animal.measurements().count(), 1)
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 1
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(
             reverse("birds:event_entry", args=[event.id]),
@@ -1017,24 +1012,23 @@ class EventFormViewTests(TestCase):
                 "measurements-0-value": "",
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
-        self.assertEqual(self.animal.event_set.count(), 1)
-        self.assertEqual(self.animal.measurements().count(), 0)
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 0
 
 
-class PairingTestCase(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class BasePairingTest:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
         band_color = Color.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1044,7 +1038,7 @@ class PairingTestCase(TestCase):
             band_color=band_color,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1054,22 +1048,23 @@ class PairingTestCase(TestCase):
             band_color=band_color,
             band_number=2,
         )
-        cls.pairing = Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+        self.pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
             began_on=birthday + dt_days(80),
             purpose="old pairing",
             entered_by=user,
             location=location,
         )
-        cls.pairing.close(
+        self.pairing.close(
             ended_on=birthday + dt_days(120),
             entered_by=user,
             location=location,
             comment="ended old pairing",
         )
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -1077,28 +1072,28 @@ class PairingTestCase(TestCase):
         self.test_user1.save()
 
 
-class PairingFormViewTests(PairingTestCase):
+class TestPairingFormView(BasePairingTest):
     def test_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:new_pairing"))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
         response = self.client.get(reverse("birds:end_pairing", args=[self.pairing.pk]))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_pairing"))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("sire", response.context["form"].initial)
-        self.assertNotIn("dam", response.context["form"].initial)
+        assert response.status_code == 200
+        assert "sire" not in response.context["form"].initial
+        assert "dam" not in response.context["form"].initial
 
     def test_initial_values_from_previous_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_pairing", args=[self.pairing.pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["form"].initial["sire"], self.sire)
-        self.assertEqual(response.context["form"].initial["dam"], self.dam)
+        assert response.status_code == 200
+        assert response.context["form"].initial["sire"] == self.sire
+        assert response.context["form"].initial["dam"] == self.dam
 
     def test_initial_values_ending_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -1111,7 +1106,7 @@ class PairingFormViewTests(PairingTestCase):
             location=Location.objects.get(pk=1),
         )
         response = self.client.get(reverse("birds:end_pairing", args=[new_pairing.pk]))
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_create_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -1127,12 +1122,12 @@ class PairingFormViewTests(PairingTestCase):
                 "location": location.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
+        assert response.status_code == 302
         pairing = Pairing.objects.active().first()
-        self.assertRedirects(response, reverse("birds:pairing", args=[pairing.pk]))
+        assertRedirects(response, reverse("birds:pairing", args=[pairing.pk]))
         # new event for pairing creation + 2 for previous + 1 for birth
-        self.assertEqual(self.sire.event_set.count(), 4)
-        self.assertEqual(self.dam.event_set.count(), 4)
+        assert self.sire.event_set.count() == 4
+        assert self.dam.event_set.count() == 4
 
     def test_close_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -1156,10 +1151,10 @@ class PairingFormViewTests(PairingTestCase):
                 "comment": "testing",
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[new_pairing.pk]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[new_pairing.pk]))
         eggs = new_pairing.eggs().existing()
-        self.assertTrue(egg in eggs)
+        assert egg in eggs
 
     def test_close_pairing_and_remove_unhatched(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -1184,19 +1179,19 @@ class PairingFormViewTests(PairingTestCase):
                 "comment": "testing",
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[new_pairing.pk]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[new_pairing.pk]))
         eggs = new_pairing.eggs().existing()
-        self.assertEqual(eggs.count(), 0)
+        assert eggs.count() == 0
 
 
-class NewPairingEggFormTests(PairingTestCase):
+class TestNewPairingEggForm(BasePairingTest):
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(
             reverse("birds:new_pairing_egg", args=[self.pairing.id])
         )
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_cannot_add_egg_to_nonexistent_pairing(self):
         n_pairings = Pairing.objects.count()
@@ -1204,7 +1199,7 @@ class NewPairingEggFormTests(PairingTestCase):
         response = self.client.get(
             reverse("birds:new_pairing_egg", args=[n_pairings + 1])
         )
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_add_egg_to_pairing(self):
         pairing_id = self.pairing.id
@@ -1213,10 +1208,10 @@ class NewPairingEggFormTests(PairingTestCase):
             reverse("birds:new_pairing_egg", args=[pairing_id]),
             {"date": self.pairing.ended_on - dt_days(1), "user": self.test_user1.pk},
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[pairing_id]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[pairing_id]))
         eggs = self.pairing.eggs().existing()
-        self.assertEqual(eggs.count(), 1)
+        assert eggs.count() == 1
 
     def test_cannot_add_egg_to_pairing_before_start(self):
         pairing_id = self.pairing.id
@@ -1225,19 +1220,19 @@ class NewPairingEggFormTests(PairingTestCase):
             reverse("birds:new_pairing_egg", args=[pairing_id]),
             {"date": self.pairing.began_on - dt_days(1), "user": self.test_user1.pk},
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/pairing_egg_entry.html")
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_egg_entry.html")
         eggs = self.pairing.eggs().existing()
-        self.assertEqual(eggs.count(), 0)
+        assert eggs.count() == 0
 
 
-class NewPairingEventFormTests(PairingTestCase):
+class TestNewPairingEventForm(BasePairingTest):
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(
             reverse("birds:new_pairing_event", args=[self.pairing.id])
         )
-        self.assertEqual(response.status_code, 200)
+        assert response.status_code == 200
 
     def test_cannot_add_event_to_nonexistent_pairing(self):
         n_pairings = Pairing.objects.count()
@@ -1245,7 +1240,7 @@ class NewPairingEventFormTests(PairingTestCase):
         response = self.client.get(
             reverse("birds:new_pairing_event", args=[n_pairings + 1])
         )
-        self.assertEqual(response.status_code, 404)
+        assert response.status_code == 404
 
     def test_cannot_add_event_before_or_after_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
@@ -1260,9 +1255,9 @@ class NewPairingEventFormTests(PairingTestCase):
                 "status": move_status.pk,
             },
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/pairing_event_entry.html")
-        self.assertEqual(self.pairing.events().count(), n_events)
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_event_entry.html")
+        assert self.pairing.events().count() == n_events
         response = self.client.post(
             reverse("birds:new_pairing_event", args=[self.pairing.id]),
             {
@@ -1272,9 +1267,9 @@ class NewPairingEventFormTests(PairingTestCase):
                 "status": move_status.pk,
             },
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/pairing_event_entry.html")
-        self.assertEqual(self.pairing.events().count(), n_events)
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_event_entry.html")
+        assert self.pairing.events().count() == n_events
 
     def test_add_event_to_pairing_with_chicks(self):
         # add a kid
@@ -1292,7 +1287,7 @@ class NewPairingEventFormTests(PairingTestCase):
             status=hatch_status,
         )
         # 2 birthdays, pairing open and close, egg laid and hatched
-        self.assertEqual(self.pairing.events().count(), 6)
+        assert self.pairing.events().count() == 6
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         # first add an event before the egg hatches - should only affect the parents
         event_date = hatch_date - dt_days(1)
@@ -1305,16 +1300,13 @@ class NewPairingEventFormTests(PairingTestCase):
                 "status": move_status.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
         # adds two events, one for each parent
-        self.assertEqual(self.pairing.events().count(), 8)
-        self.assertEqual(
-            self.pairing.events()
-            .filter(date=event_date, status=move_status.pk)
-            .count(),
-            2,
-        )
+        assert self.pairing.events().count() == 8
+        assert (
+            self.pairing.events().filter(date=event_date, status=move_status.pk).count()
+        ) == 2
         # next add an event after the egg hatches but before pairing ends - should affect all 3 birds
         event_date = self.pairing.ended_on - dt_days(1)
         response = self.client.post(
@@ -1326,16 +1318,13 @@ class NewPairingEventFormTests(PairingTestCase):
                 "status": move_status.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
         # adds two events, one for each parent and one for the chick
-        self.assertEqual(self.pairing.events().count(), 11)
-        self.assertEqual(
-            self.pairing.events()
-            .filter(date=event_date, status=move_status.pk)
-            .count(),
-            3,
-        )
+        assert self.pairing.events().count() == 11
+        assert (
+            self.pairing.events().filter(date=event_date, status=move_status.pk).count()
+        ) == 3
 
     def test_add_event_to_pairing(self):
         # add a kid
@@ -1352,7 +1341,7 @@ class NewPairingEventFormTests(PairingTestCase):
             status=hatch_status,
         )
         # 2 birthdays, pairing open and close, egg laid and hatched
-        self.assertEqual(self.pairing.events().count(), 6)
+        assert self.pairing.events().count() == 6
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         event_date = self.pairing.ended_on - dt_days(1)
         response = self.client.post(
@@ -1364,29 +1353,25 @@ class NewPairingEventFormTests(PairingTestCase):
                 "status": move_status.pk,
             },
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:pairing", args=[self.pairing.id]))
         # add three events, one for each bird
-        self.assertEqual(self.pairing.events().count(), 9)
-        self.assertEqual(
-            self.pairing.events()
-            .filter(date=event_date, status=move_status.pk)
-            .count(),
-            3,
-        )
+        assert self.pairing.events().count() == 9
+        assert (
+            self.pairing.events().filter(date=event_date, status=move_status.pk).count()
+        ) == 3
 
 
-class BreedingCheckFormViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestBreedingCheckFormView:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1395,7 +1380,7 @@ class BreedingCheckFormViewTests(TestCase):
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1404,17 +1389,18 @@ class BreedingCheckFormViewTests(TestCase):
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        cls.nest = Location.objects.filter(nest=True).first()
-        cls.pairing = Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+        self.nest = Location.objects.filter(nest=True).first()
+        self.pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
             began_on=today() - dt_days(10),
             purpose="testing",
             entered_by=user,
-            location=cls.nest,
+            location=self.nest,
         )
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -1423,19 +1409,21 @@ class BreedingCheckFormViewTests(TestCase):
 
     def test_redirect_if_not_logged_in(self):
         response = self.client.get(reverse("birds:breeding-check"))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith("/accounts/login/"))
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
 
     def test_initial_empty_nest(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:breeding-check"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["nest_formset"]), 1)
+        assert response.status_code == 200
+        assert len(response.context["nest_formset"]) == 1
         form = response.context["nest_formset"][0]
-        self.assertDictEqual(
-            form.initial,
-            {"pairing": self.pairing, "location": self.nest, "eggs": 0, "chicks": 0},
-        )
+        assert form.initial == {
+            "pairing": self.pairing,
+            "location": self.nest,
+            "eggs": 0,
+            "chicks": 0,
+        }
 
     def test_initial_nest_with_egg_and_chick(self):
         user = models.get_sentinel_user()
@@ -1465,27 +1453,29 @@ class BreedingCheckFormViewTests(TestCase):
         )
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:breeding-check"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["nest_formset"]), 1)
+        assert response.status_code == 200
+        assert len(response.context["nest_formset"]) == 1
         form = response.context["nest_formset"][0]
-        self.assertDictEqual(
-            form.initial,
-            {"pairing": self.pairing, "location": self.nest, "eggs": 1, "chicks": 1},
-        )
+        assert form.initial == {
+            "pairing": self.pairing,
+            "location": self.nest,
+            "eggs": 1,
+            "chicks": 1,
+        }
 
     def test_includes_open_pairings(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:breeding-check"))
         formset = response.context["nest_formset"]
-        self.assertEqual(len(formset), 1)
-        self.assertEqual(formset[0].initial["pairing"], self.pairing)
+        assert len(formset) == 1
+        assert formset[0].initial["pairing"] == self.pairing
 
     def test_omits_closed_pairings(self):
         self.pairing.close(today() - dt_days(1), entered_by=models.get_sentinel_user())
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:breeding-check"))
         formset = response.context["nest_formset"]
-        self.assertEqual(len(formset), 0)
+        assert len(formset) == 0
 
     def test_error_returns_original_form(self):
         data = {
@@ -1498,8 +1488,8 @@ class BreedingCheckFormViewTests(TestCase):
         }
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:breeding-check"), data)
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/breeding_check.html")
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/breeding_check.html")
 
     def test_form_with_no_changes(self):
         data = {
@@ -1512,13 +1502,13 @@ class BreedingCheckFormViewTests(TestCase):
         }
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:breeding-check"), data)
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/breeding_check_confirm.html")
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/breeding_check_confirm.html")
         form = response.context["nest_formset"][0]
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), ["no changes"])
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter(["no changes"])
 
     def test_add_egg_with_form(self):
         data = {
@@ -1536,17 +1526,17 @@ class BreedingCheckFormViewTests(TestCase):
         # submit the form with confirmation; computed changes tested in the form
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:breeding-check"), data | user_data)
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:breeding-summary"))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:breeding-summary"))
         eggs = self.sire.children.unhatched()
-        self.assertEqual(eggs.count(), 1)
+        assert eggs.count() == 1
         egg = eggs.first()
-        self.assertEqual(egg.sire(), self.sire)
-        self.assertEqual(egg.dam(), self.dam)
-        self.assertEqual(egg.history.laid_on, today())
-        self.assertIs(egg.history.age_group(), None)
+        assert egg.sire() == self.sire
+        assert egg.dam() == self.dam
+        assert egg.history.laid_on == today()
+        assert egg.history.age_group() is None
         nest_checks = NestCheck.objects.all()
-        self.assertEqual(nest_checks.count(), 1)
+        assert nest_checks.count() == 1
 
     def test_hatch_egg_with_form(self):
         user = models.get_sentinel_user()
@@ -1574,29 +1564,28 @@ class BreedingCheckFormViewTests(TestCase):
         # submit the form with confirmation; computed changes tested in the form
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:breeding-check"), data | user_data)
-        self.assertEqual(response.status_code, 302)
-        self.assertRedirects(response, reverse("birds:breeding-summary"))
+        assert response.status_code == 302
+        assertRedirects(response, reverse("birds:breeding-summary"))
         children = self.sire.children.alive()
-        self.assertEqual(children.count(), 1)
+        assert children.count() == 1
         child = children.first()
-        self.assertEqual(child, child_1)
-        self.assertEqual(child.history.born_on, today())
-        self.assertEqual(child.history.age_group(), "hatchling")
+        assert child == child_1
+        assert child.history.born_on == today()
+        assert child.history.age_group() == "hatchling"
         nest_checks = NestCheck.objects.all()
-        self.assertEqual(nest_checks.count(), 1)
+        assert nest_checks.count() == 1
 
 
-class BreedingCheckFormNewPairingViewTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestBreedingCheckFormNewPairingView:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit, client):
+        self.client = client
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1605,7 +1594,7 @@ class BreedingCheckFormNewPairingViewTests(TestCase):
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -1614,9 +1603,10 @@ class BreedingCheckFormNewPairingViewTests(TestCase):
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        cls.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True).first()
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def setup(self, setup_data):
         # Create a user
         self.test_user1 = User.objects.create_user(
             username="testuser1", password="1X<ISRUkw+tuK"
@@ -1643,13 +1633,13 @@ class BreedingCheckFormNewPairingViewTests(TestCase):
         }
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.post(reverse("birds:breeding-check"), data)
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "birds/breeding_check_confirm.html")
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/breeding_check_confirm.html")
         form = response.context["nest_formset"][0]
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), ["no changes"])
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter(["no changes"])
 
 
 # Views we don't test:

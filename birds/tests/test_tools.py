@@ -4,7 +4,7 @@
 
 import datetime
 
-from django.test import TestCase
+import pytest
 
 from birds import models, tools
 from birds.models import (
@@ -17,17 +17,15 @@ from birds.models import (
 )
 
 
-class TabulatePairsTests(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestTabulatePairs:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         birthday = datetime.date.today() - datetime.timedelta(days=365)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -36,7 +34,7 @@ class TabulatePairsTests(TestCase):
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
@@ -45,12 +43,12 @@ class TabulatePairsTests(TestCase):
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        cls.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True).first()
 
     def test_since_after_until(self):
         until = datetime.date.today()
         since = until - datetime.timedelta(days=3)
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             _ = tools.tabulate_pairs(until, since)
 
     def test_empty_pairs(self):
@@ -66,15 +64,15 @@ class TabulatePairsTests(TestCase):
             location=self.nest,
         )
         dates, data = tools.tabulate_pairs(since, until)
-        self.assertEqual(len(dates), 4)
-        self.assertEqual(dates[0], since)
-        self.assertEqual(dates[-1], until)
-        self.assertEqual(len(data), 1)  # one nest
+        assert len(dates) == 4
+        assert dates[0] == since
+        assert dates[-1] == until
+        assert len(data) == 1  # one nest
         pair_data = data[0]
-        self.assertEqual(pair_data["pair"], pair)
-        self.assertEqual(len(pair_data["counts"]), 4)
+        assert pair_data["pair"] == pair
+        assert len(pair_data["counts"]) == 4
         for day in pair_data["counts"]:
-            self.assertEqual(day, {})
+            assert day == {}
 
     def test_pair_created_today(self):
         until = datetime.date.today()
@@ -89,13 +87,13 @@ class TabulatePairsTests(TestCase):
             location=self.nest,
         )
         dates, data = tools.tabulate_pairs(since, until)
-        self.assertEqual(len(dates), 4)
-        self.assertEqual(dates[0], since)
-        self.assertEqual(dates[-1], until)
-        self.assertEqual(len(data), 1)  # one nest
+        assert len(dates) == 4
+        assert dates[0] == since
+        assert dates[-1] == until
+        assert len(data) == 1  # one nest
         pair_data = data[0]
-        self.assertEqual(pair_data["pair"], pair)
-        self.assertEqual(pair_data["location"], self.nest)
+        assert pair_data["pair"] == pair
+        assert pair_data["location"] == self.nest
 
     def test_pair_has_progeny_on_correct_days(self):
         user = models.get_sentinel_user()
@@ -149,13 +147,13 @@ class TabulatePairsTests(TestCase):
         )
         _, data = tools.tabulate_pairs(since, until)
         pair_data = data[0]
-        self.assertEqual(pair_data["pair"], pair)
+        assert pair_data["pair"] == pair
         counts = pair_data["counts"]
-        self.assertDictEqual(counts[0], {})
-        self.assertDictEqual(counts[1], {})
-        self.assertDictEqual(counts[2], {"egg": 1})
-        self.assertDictEqual(counts[3], {"hatchling": 1, "egg": 1})
-        self.assertDictEqual(counts[4], {"hatchling": 1})
+        assert counts[0] == {}
+        assert counts[1] == {}
+        assert counts[2] == {"egg": 1}
+        assert counts[3] == {"hatchling": 1, "egg": 1}
+        assert counts[4] == {"hatchling": 1}
 
     def test_only_active(self):
         until = datetime.date.today()
@@ -172,7 +170,7 @@ class TabulatePairsTests(TestCase):
             until - datetime.timedelta(days=1), entered_by=models.get_sentinel_user()
         )
         dates, data = tools.tabulate_pairs(since, until, only_active=True)
-        self.assertEqual(len(data), 0)
+        assert len(data) == 0
 
     def test_pair_created_today_only_active(self):
         until = datetime.date.today()
@@ -187,13 +185,13 @@ class TabulatePairsTests(TestCase):
             location=self.nest,
         )
         dates, data = tools.tabulate_pairs(since, until)
-        self.assertEqual(len(dates), 4)
-        self.assertEqual(dates[0], since)
-        self.assertEqual(dates[-1], until)
-        self.assertEqual(len(data), 1)  # one nest
+        assert len(dates) == 4
+        assert dates[0] == since
+        assert dates[-1] == until
+        assert len(data) == 1  # one nest
         pair_data = data[0]
-        self.assertEqual(pair_data["pair"], pair)
-        self.assertEqual(pair_data["location"], self.nest)
+        assert pair_data["pair"] == pair
+        assert pair_data["location"] == self.nest
 
     def test_excludes_dead_chicks(self):
         """Test that tabulate_pairs doesn't count dead chicks"""
@@ -237,7 +235,7 @@ class TabulatePairsTests(TestCase):
             entered_by=user,
         )
         # make sure we see the right number of living chicks in the db
-        self.assertEqual(pair.eggs().alive().count(), 1)
+        assert pair.eggs().alive().count() == 1
         # check the tabulatio
         _, data = tools.tabulate_pairs(until, until)
         pair_data = next(p for p in data if p["pair"] == pair)
@@ -245,4 +243,4 @@ class TabulatePairsTests(TestCase):
         tabulated_total = sum(tabulated_counts.values())
         tabulated_eggs = tabulated_counts.get("egg", 0)
         tabulated_chicks = tabulated_total - tabulated_eggs
-        self.assertEqual(tabulated_chicks, 1, "Should have 1 living chick")
+        assert tabulated_chicks == 1, "Should have 1 living chick"

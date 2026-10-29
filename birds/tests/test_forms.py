@@ -6,11 +6,12 @@ import datetime
 import importlib
 import types
 import warnings
+from collections import Counter
 from contextlib import contextmanager
-from unittest import mock, skip
+from unittest import mock
 
+import pytest
 from django.forms import formset_factory
-from django.test import TestCase
 
 from birds import forms as birds_forms
 from birds import models
@@ -65,52 +66,54 @@ def forms_imported_on(day: datetime.date):
         importlib.reload(birds_forms)
 
 
-class SexFormTest(TestCase):
+@pytest.mark.django_db
+class TestSexForm:
     def test_without_note_status(self):
         user = models.get_sentinel_user()
         form = SexForm({"date": today(), "sex": "M", "entered_by": user})
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_with_note_status(self):
         _ = Status.objects.get_or_create(name=models.NOTE_EVENT_NAME)
         user = models.get_sentinel_user()
         form = SexForm({"date": today(), "sex": "M", "entered_by": user})
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
 
-class TagChangeFormTest(TestCase):
+@pytest.mark.django_db
+class TestTagChangeForm:
     def test_without_reservation_status(self):
         user = models.get_sentinel_user()
         form = TagChangeForm({"date": today(), "entered_by": user})
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_with_reservation_status(self):
         _ = Status.objects.get_or_create(name=models.RESERVATION_EVENT_NAME)
         user = models.get_sentinel_user()
         form = TagChangeForm({"date": today(), "entered_by": user})
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
 
-class NewBandFormTest(TestCase):
-    @classmethod
-    def setUpTestData(cls):
+class TestNewBandForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, db):
         species = Species.objects.create(
             common_name="eurasian magpie", genus="pica", species="pica", code="EUMA"
         )
-        cls.plumage = Plumage.objects.create(name="standard")
-        cls.color = Color.objects.create(name="blue", abbrv="bl", kind="available")
-        cls.historical_color = Color.objects.create(
+        self.plumage = Plumage.objects.create(name="standard")
+        self.color = Color.objects.create(name="blue", abbrv="bl", kind="available")
+        self.historical_color = Color.objects.create(
             name="old", abbrv="ol", kind=Color.BandType.HISTORICAL
         )
-        cls.external_color = Color.objects.create(
+        self.external_color = Color.objects.create(
             name="other", abbrv="ot", kind=Color.BandType.EXTERNAL
         )
-        cls.location = Location.objects.create(name="home")
-        cls.animal = Animal.objects.create(
+        self.location = Location.objects.create(name="home")
+        self.animal = Animal.objects.create(
             species=species,
             sex=Animal.Sex.MALE,
-            band_color=cls.color,
-            plumage=cls.plumage,
+            band_color=self.color,
+            plumage=self.plumage,
             band_number=20,
         )
 
@@ -124,7 +127,7 @@ class NewBandFormTest(TestCase):
                 "user": user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_with_banded_status(self):
         _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
@@ -137,7 +140,7 @@ class NewBandFormTest(TestCase):
                 "user": user,
             }
         )
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
     def test_band_already_exists(self):
         _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
@@ -151,7 +154,7 @@ class NewBandFormTest(TestCase):
                 "user": user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_with_all_fields(self):
         _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
@@ -167,66 +170,64 @@ class NewBandFormTest(TestCase):
                 "user": user,
             }
         )
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
     def test_band_color_options_exclude_historical_and_external(self):
         form = NewBandForm()
-        self.assertCountEqual(form.fields["band_color"].queryset, [self.color])
+        assert Counter(form.fields["band_color"].queryset) == Counter([self.color])
         html = str(form["band_color"])
-        self.assertIn(self.color.name, html)
-        self.assertNotIn(self.historical_color.name, html)
-        self.assertNotIn(self.external_color.name, html)
+        assert self.color.name in html
+        assert self.historical_color.name not in html
+        assert self.external_color.name not in html
 
-    def test_historical_and_external_band_colors_rejected(self):
+    @pytest.mark.parametrize("color_attr", ["historical_color", "external_color"])
+    def test_historical_and_external_band_colors_rejected(self, color_attr):
         _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
         user = models.get_sentinel_user()
-        for color in (self.historical_color, self.external_color):
-            with self.subTest(kind=color.kind):
-                form = NewBandForm(
-                    {
-                        "banding_date": today(),
-                        "band_color": color.pk,
-                        "band_number": 10,
-                        "sex": "M",
-                        "user": user,
-                    }
-                )
-                self.assertFalse(form.is_valid())
-                self.assertIn("band_color", form.errors)
+        color = getattr(self, color_attr)
+        form = NewBandForm(
+            {
+                "banding_date": today(),
+                "band_color": color.pk,
+                "band_number": 10,
+                "sex": "M",
+                "user": user,
+            }
+        )
+        assert not form.is_valid()
+        assert "band_color" in form.errors
 
 
-class NewAnimalFormTest(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestNewAnimalForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         status = models.get_birth_event_type()
         birthday = today() - dt_days(365)
-        cls.user = models.get_sentinel_user()
-        cls.location = Location.objects.get(pk=2)
-        cls.species = Species.objects.get(pk=1)
-        cls.color = Color.objects.create(name="teal", abbrv="tl")
-        cls.historical_color = Color.objects.create(
+        self.user = models.get_sentinel_user()
+        self.location = Location.objects.get(pk=2)
+        self.species = Species.objects.get(pk=1)
+        self.color = Color.objects.create(name="teal", abbrv="tl")
+        self.historical_color = Color.objects.create(
             name="old", abbrv="ol", kind=Color.BandType.HISTORICAL
         )
-        cls.external_color = Color.objects.create(
+        self.external_color = Color.objects.create(
             name="other", abbrv="ot", kind=Color.BandType.EXTERNAL
         )
-        cls.sire = Animal.objects.create_with_event(
-            species=cls.species,
+        self.sire = Animal.objects.create_with_event(
+            species=self.species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
-            location=cls.location,
+            entered_by=self.user,
+            location=self.location,
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
-            species=cls.species,
+        self.dam = Animal.objects.create_with_event(
+            species=self.species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
-            location=cls.location,
+            entered_by=self.user,
+            location=self.location,
             sex=Animal.Sex.FEMALE,
         )
 
@@ -245,41 +246,41 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
     def test_band_color_options_exclude_historical_and_external(self):
         form = NewAnimalForm()
         options = form.fields["band_color"].queryset
-        self.assertIn(self.color, options)
-        self.assertNotIn(self.historical_color, options)
-        self.assertNotIn(self.external_color, options)
+        assert self.color in options
+        assert self.historical_color not in options
+        assert self.external_color not in options
         html = str(form["band_color"])
-        self.assertIn(self.color.name, html)
-        self.assertNotIn(self.historical_color.name, html)
-        self.assertNotIn(self.external_color.name, html)
+        assert self.color.name in html
+        assert self.historical_color.name not in html
+        assert self.external_color.name not in html
 
     def test_default_band_color_kind_is_available(self):
-        self.assertEqual(self.color.kind, Color.BandType.AVAILABLE)
+        assert self.color.kind == Color.BandType.AVAILABLE
 
-    def test_historical_and_external_band_colors_rejected(self):
+    @pytest.mark.parametrize("color_attr", ["historical_color", "external_color"])
+    def test_historical_and_external_band_colors_rejected(self, color_attr):
         acq_status = Status.objects.get(name="transferred in")
-        for color in (self.historical_color, self.external_color):
-            with self.subTest(kind=color.kind):
-                form = NewAnimalForm(
-                    {
-                        "acq_status": acq_status,
-                        "acq_date": today() - dt_days(10),
-                        "banding_date": today(),
-                        "sex": "M",
-                        "species": self.species,
-                        "band_color": color.pk,
-                        "band_number": 100,
-                        "location": self.location,
-                        "user": self.user,
-                    }
-                )
-                self.assertFalse(form.is_valid())
-                self.assertIn("band_color", form.errors)
+        color = getattr(self, color_attr)
+        form = NewAnimalForm(
+            {
+                "acq_status": acq_status,
+                "acq_date": today() - dt_days(10),
+                "banding_date": today(),
+                "sex": "M",
+                "species": self.species,
+                "band_color": color.pk,
+                "band_number": 100,
+                "location": self.location,
+                "user": self.user,
+            }
+        )
+        assert not form.is_valid()
+        assert "band_color" in form.errors
 
     def test_available_band_color_accepted(self):
         acq_status = Status.objects.get(name="transferred in")
@@ -296,7 +297,7 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertTrue(form.is_valid(), form.errors)
+        assert form.is_valid(), form.errors
 
     def test_add_by_transfer_requires_species(self):
         acq_on = today() - dt_days(10)
@@ -312,7 +313,7 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_add_from_parents(self):
         acq_on = today() - dt_days(10)
@@ -330,7 +331,7 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
     def test_add_from_one_parent(self):
         acq_on = today() - dt_days(10)
@@ -347,7 +348,7 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_add_from_mismatched_parent(self):
         acq_on = today() - dt_days(10)
@@ -376,7 +377,7 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_band_already_exists(self):
         acq_on = today() - dt_days(10)
@@ -393,34 +394,32 @@ class NewAnimalFormTest(TestCase):
                 "user": self.user,
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
 
-class NewPairingFormTest(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestNewPairingForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         birthday = today() - dt_days(365)
-        cls.status = models.get_birth_event_type()
-        cls.user = models.get_sentinel_user()
-        cls.location = Location.objects.get(pk=2)
-        cls.species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
-            species=cls.species,
-            status=cls.status,
+        self.status = models.get_birth_event_type()
+        self.user = models.get_sentinel_user()
+        self.location = Location.objects.get(pk=2)
+        self.species = Species.objects.get(pk=1)
+        self.sire = Animal.objects.create_with_event(
+            species=self.species,
+            status=self.status,
             date=birthday,
-            entered_by=cls.user,
-            location=cls.location,
+            entered_by=self.user,
+            location=self.location,
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
-            species=cls.species,
-            status=cls.status,
+        self.dam = Animal.objects.create_with_event(
+            species=self.species,
+            status=self.status,
             date=birthday,
-            entered_by=cls.user,
-            location=cls.location,
+            entered_by=self.user,
+            location=self.location,
             sex=Animal.Sex.FEMALE,
         )
 
@@ -433,7 +432,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertTrue(form.is_valid())
+        assert form.is_valid()
 
     def test_wrong_sex(self):
         form = NewPairingForm(
@@ -444,7 +443,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_not_alive(self):
         dead_sire = Animal.objects.create(species=self.species, sex=Animal.Sex.MALE)
@@ -456,7 +455,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
         dead_dam = Animal.objects.create(species=self.species, sex=Animal.Sex.FEMALE)
         form = NewPairingForm(
             {
@@ -466,7 +465,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_not_adults(self):
         invalid_sire = Animal.objects.create_with_event(
@@ -486,7 +485,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
         invalid_dam = Animal.objects.create_with_event(
             species=self.species,
             status=self.status,
@@ -504,7 +503,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_in_active_pairing(self):
         _pairing = Pairing.objects.create(
@@ -520,7 +519,7 @@ class NewPairingFormTest(TestCase):
                 "began_on": today(),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_overlaps_pairing(self):
         _pairing = Pairing.objects.create(
@@ -537,45 +536,43 @@ class NewPairingFormTest(TestCase):
                 "began_on": today() - dt_days(10),
             }
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
 
-class BreedingCheckFormTest(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestBreedingCheckForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
-        cls.user = models.get_sentinel_user()
+        self.user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
+            entered_by=self.user,
             location=location,
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
+            entered_by=self.user,
             location=location,
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        cls.nest = Location.objects.filter(nest=True).first()
-        cls.pairing = Pairing.objects.create_with_events(
-            sire=cls.sire,
-            dam=cls.dam,
+        self.nest = Location.objects.filter(nest=True).first()
+        self.pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
             began_on=today() - dt_days(10),
             purpose="testing",
-            entered_by=cls.user,
-            location=cls.nest,
+            entered_by=self.user,
+            location=self.nest,
         )
 
     def test_nest_check_no_change(self):
@@ -590,32 +587,32 @@ class BreedingCheckFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 1, "chicks": 1},
         )
-        self.assertTrue(form.is_valid())
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), ["no changes"])
+        assert form.is_valid()
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter(["no changes"])
 
     def test_nest_check_add_egg(self):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 1, "chicks": 0}
         )
-        self.assertTrue(form.is_valid())
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 1)
-        self.assertCountEqual(form.change_summary(), ["laid an egg"])
+        assert form.is_valid()
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 1
+        assert Counter(form.change_summary()) == Counter(["laid an egg"])
 
     def test_nest_check_hatch_egg(self):
         egg = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 0, "chicks": 1},
         )
-        self.assertTrue(form.is_valid())
-        self.assertCountEqual(form.cleaned_data["hatched_eggs"], [egg])
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), [f"{egg} hatched"])
+        assert form.is_valid()
+        assert Counter(form.cleaned_data["hatched_eggs"]) == Counter([egg])
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter([f"{egg} hatched"])
 
     def test_nest_check_hatch_egg_from_many(self):
         egg_1 = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
@@ -624,22 +621,22 @@ class BreedingCheckFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 2, "chicks": 1},
         )
-        self.assertTrue(form.is_valid())
-        self.assertCountEqual(form.cleaned_data["hatched_eggs"], [egg_1])
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), [f"{egg_1} hatched"])
+        assert form.is_valid()
+        assert Counter(form.cleaned_data["hatched_eggs"]) == Counter([egg_1])
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter([f"{egg_1} hatched"])
 
     def test_nest_check_lose_egg(self):
         egg = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 0, "chicks": 0},
         )
-        self.assertTrue(form.is_valid())
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [egg])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), [f"{egg} lost"])
+        assert form.is_valid()
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert Counter(form.cleaned_data["lost_eggs"]) == Counter([egg])
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter([f"{egg} lost"])
 
     def test_nest_check_hatch_egg_lose_egg(self):
         egg_1 = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
@@ -647,12 +644,12 @@ class BreedingCheckFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 0, "chicks": 1},
         )
-        self.assertTrue(form.is_valid())
-        self.assertCountEqual(form.cleaned_data["hatched_eggs"], [egg_1])
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [egg_2])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(
-            form.change_summary(), [f"{egg_1} hatched", f"{egg_2} lost"]
+        assert form.is_valid()
+        assert Counter(form.cleaned_data["hatched_eggs"]) == Counter([egg_1])
+        assert Counter(form.cleaned_data["lost_eggs"]) == Counter([egg_2])
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter(
+            [f"{egg_1} hatched", f"{egg_2} lost"]
         )
 
     def test_nest_check_dead_chicks_not_counted(self):
@@ -673,10 +670,10 @@ class BreedingCheckFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 1, "chicks": 0},
         )
-        self.assertTrue(form.is_valid(), "Dead chick was counted as alive")
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
+        assert form.is_valid(), "Dead chick was counted as alive"
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
 
     def test_nest_check_lost_eggs_not_counted(self):
         egg = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
@@ -689,15 +686,15 @@ class BreedingCheckFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": self.pairing, "location": self.nest, "eggs": 0, "chicks": 0},
         )
-        self.assertTrue(form.is_valid())
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
+        assert form.is_valid()
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
 
     def test_nest_check_cannot_hatch_without_egg(self):
         _egg = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
         form = BreedingCheckForm({"pairing": self.pairing, "eggs": 0, "chicks": 2})
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_nest_check_cannot_lose_chick(self):
         chick = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
@@ -708,7 +705,7 @@ class BreedingCheckFormTest(TestCase):
             entered_by=self.user,
         )
         form = BreedingCheckForm({"pairing": self.pairing, "eggs": 0, "chicks": 0})
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
     def test_nest_check_formset(self):
         _egg = self.pairing.create_egg(today() - dt_days(5), entered_by=self.user)
@@ -723,38 +720,36 @@ class BreedingCheckFormTest(TestCase):
                 "form-0-chicks": 1,
             },
         )
-        self.assertTrue(formset.is_valid())
+        assert formset.is_valid()
 
 
-class BreedingCheckNewPairingFormTest(TestCase):
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+class TestBreedingCheckNewPairingForm:
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         birthday = today() - dt_days(365)
         status = models.get_birth_event_type()
-        cls.user = models.get_sentinel_user()
+        self.user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
+            entered_by=self.user,
             location=location,
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=birthday,
-            entered_by=cls.user,
+            entered_by=self.user,
             location=location,
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        cls.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True).first()
 
     def test_nest_check_same_day(self):
         pairing = Pairing.objects.create_with_events(
@@ -768,13 +763,13 @@ class BreedingCheckNewPairingFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": pairing, "location": self.nest, "eggs": 0, "chicks": 0},
         )
-        self.assertTrue(form.is_valid())
-        self.assertFalse(form.cleaned_data["hatched_eggs"].exists())
-        self.assertCountEqual(form.cleaned_data["lost_eggs"], [])
-        self.assertEqual(form.cleaned_data["added_eggs"], 0)
-        self.assertCountEqual(form.change_summary(), ["no changes"])
+        assert form.is_valid()
+        assert not form.cleaned_data["hatched_eggs"].exists()
+        assert list(form.cleaned_data["lost_eggs"]) == []
+        assert form.cleaned_data["added_eggs"] == 0
+        assert Counter(form.change_summary()) == Counter(["no changes"])
 
-    @skip("no longer checked in validation")
+    @pytest.mark.skip(reason="no longer checked in validation")
     def test_nest_check_inactive_pair(self):
         pairing = Pairing.objects.create_with_events(
             sire=self.sire,
@@ -788,24 +783,22 @@ class BreedingCheckNewPairingFormTest(TestCase):
         form = BreedingCheckForm(
             {"pairing": pairing, "location": self.nest, "eggs": 0, "chicks": 0},
         )
-        self.assertFalse(form.is_valid())
+        assert not form.is_valid()
 
 
-class ParentChoicesDateTest(TestCase):
+class TestParentChoicesDate:
     """Parent choices have to be calculated when a form is created, not when the
     module is imported, or birds that arrive after a long-running server has
     started are not offered until the server is restarted (#97)"""
 
-    fixtures = ["bird_colony_starter_kit"]
-
-    @classmethod
-    def setUpTestData(cls):
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
         arrival = today() - dt_days(5)
         status = models.get_birth_event_type()
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=2)
         species = Species.objects.get(pk=1)
-        cls.sire = Animal.objects.create_with_event(
+        self.sire = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=arrival,
@@ -814,7 +807,7 @@ class ParentChoicesDateTest(TestCase):
             sex=Animal.Sex.MALE,
             band_number=1,
         )
-        cls.dam = Animal.objects.create_with_event(
+        self.dam = Animal.objects.create_with_event(
             species=species,
             status=status,
             date=arrival,
@@ -828,9 +821,9 @@ class ParentChoicesDateTest(TestCase):
         # the server was started before the birds arrived
         with forms_imported_on(today() - dt_days(10)) as module:
             form = getattr(module, form_name)()
-            self.assertIn(self.sire, form.fields["sire"].queryset)
-            self.assertIn(self.dam, form.fields["dam"].queryset)
-            self.assertNotIn(self.dam, form.fields["sire"].queryset)
+            assert self.sire in form.fields["sire"].queryset
+            assert self.dam in form.fields["dam"].queryset
+            assert self.dam not in form.fields["sire"].queryset
 
     def test_new_pairing_form_choices_follow_the_date(self):
         self.check_choices("NewPairingForm")
