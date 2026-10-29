@@ -1163,7 +1163,7 @@ class TestPairingFormView(BasePairingTest):
         assert self.sire.event_set.count() == 4
         assert self.dam.event_set.count() == 4
 
-    def test_create_pairing_in_future(self):
+    def test_cannot_create_pairing_in_future(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         location = Location.objects.filter(nest=True).first()
         response = self.client.post(
@@ -1237,7 +1237,7 @@ class TestPairingFormView(BasePairingTest):
         eggs = new_pairing.eggs().existing()
         assert eggs.count() == 0
 
-    def test_close_pairing_before_it_began(self):
+    def test_cannot_close_pairing_before_it_began(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         new_pairing = Pairing.objects.create_with_events(
             sire=self.sire,
@@ -1262,7 +1262,7 @@ class TestPairingFormView(BasePairingTest):
         new_pairing.refresh_from_db()
         assert new_pairing.ended_on is None
 
-    def test_close_pairing_in_future(self):
+    def test_cannot_close_pairing_in_future(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         new_pairing = Pairing.objects.create_with_events(
             sire=self.sire,
@@ -1286,7 +1286,7 @@ class TestPairingFormView(BasePairingTest):
         new_pairing.refresh_from_db()
         assert new_pairing.ended_on is None
 
-    def test_close_pairing_that_is_already_closed(self):
+    def test_cannot_close_pairing_that_is_already_closed(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         ended_on = self.pairing.ended_on
         response = self.client.post(

@@ -543,14 +543,14 @@ class TestNewPairingForm:
             form.non_field_errors()
         )
 
-    def test_without_began_on(self):
+    def test_rejects_missing_began_on(self):
         form = NewPairingForm(
             {"sire": self.sire.pk, "dam": self.dam.pk, "entered_by": self.user.pk}
         )
         assert not form.is_valid()
         assert "began_on" in form.errors
 
-    def test_began_on_in_future(self):
+    def test_rejects_began_on_in_future(self):
         form = NewPairingForm(
             {
                 "sire": self.sire,
@@ -562,7 +562,7 @@ class TestNewPairingForm:
         assert not form.is_valid()
         assert "cannot be in the future" in str(form.errors["began_on"])
 
-    def test_began_on_in_past(self):
+    def test_accepts_began_on_in_past(self):
         form = NewPairingForm(
             {
                 "sire": self.sire,
@@ -581,13 +581,13 @@ class TestEndPairingForm:
         self.user = models.get_sentinel_user()
 
     @pytest.mark.parametrize("days_ago", [0, 100])
-    def test_ended_on_today_or_earlier(self, days_ago):
+    def test_accepts_ended_on_today_or_earlier(self, days_ago):
         form = EndPairingForm(
             {"ended_on": today() - dt_days(days_ago), "entered_by": self.user}
         )
         assert form.is_valid()
 
-    def test_ended_on_in_future(self):
+    def test_rejects_ended_on_in_future(self):
         form = EndPairingForm(
             {"ended_on": today() + dt_days(1), "entered_by": self.user}
         )

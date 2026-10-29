@@ -676,13 +676,13 @@ class TestAnimalModel:
     # these tests must commit, because the foreign key checks that caught the
     # re-created life history are deferred until the end of the transaction
     @pytest.mark.django_db(transaction=True)
-    def test_delete_animal_with_events(self):
+    def test_can_delete_animal_with_events(self):
         bird = self.make_bird_with_events()
         bird.delete()
         self.assert_deleted(bird)
 
     @pytest.mark.django_db(transaction=True)
-    def test_delete_animals_with_events_by_queryset(self):
+    def test_can_delete_animals_with_events_by_queryset(self):
         # the admin's bulk delete action deletes a queryset
         birds = [self.make_bird_with_events() for _ in range(2)]
         Animal.objects.filter(pk__in=[bird.pk for bird in birds]).delete()
@@ -1602,7 +1602,7 @@ class TestPairingModel:
         assert (egg in pairing.eggs()) is in_pairing
         assert egg.birth_pairing() == (pairing if in_pairing else None)
 
-    def test_animal_birth_pairing_open_pairing(self):
+    def test_animal_birth_pairing_found_in_open_pairing(self):
         pairing = Pairing.objects.create(
             sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
         )
@@ -1890,7 +1890,7 @@ class TestPairingModel:
         eggs = pairing.eggs().existing()
         assert egg in eggs
 
-    def test_close_pairing_that_has_not_begun(self):
+    def test_can_close_pairing_that_has_not_begun(self):
         # whether the pairing is closed doesn't depend on today's date
         pairing = Pairing.objects.create(
             sire=self.sire, dam=self.dam, began_on=today() + dt_days(3)
@@ -1899,7 +1899,7 @@ class TestPairingModel:
         pairing.refresh_from_db()
         assert pairing.ended_on == today() + dt_days(5)
 
-    def test_close_pairing_with_future_end_only_once(self):
+    def test_cannot_close_pairing_with_future_end_twice(self):
         user = models.get_sentinel_user()
         location = Location.objects.get(pk=1)
         pairing = Pairing.objects.create(
@@ -1915,7 +1915,7 @@ class TestPairingModel:
         assert self.sire.event_set.count() == 1
 
     @pytest.mark.parametrize("ended_after_start", [0, -1])
-    def test_close_pairing_before_it_began(self, ended_after_start):
+    def test_cannot_close_pairing_before_it_began(self, ended_after_start):
         began_on = today() - dt_days(10)
         pairing = Pairing.objects.create(
             sire=self.sire, dam=self.dam, began_on=began_on
