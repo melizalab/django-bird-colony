@@ -1890,6 +1890,50 @@ class TestPairingModel:
         eggs = pairing.eggs().existing()
         assert egg in eggs
 
+    def test_close_pairing_that_has_not_begun(self):
+        # whether the pairing is closed doesn't depend on today's date
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() + dt_days(3)
+        )
+        pairing.close(today() + dt_days(5), entered_by=models.get_sentinel_user())
+        pairing.refresh_from_db()
+        assert pairing.ended_on == today() + dt_days(5)
+
+    def test_close_pairing_with_future_end_only_once(self):
+        user = models.get_sentinel_user()
+        location = Location.objects.get(pk=1)
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
+        )
+        pairing.close(today() + dt_days(5), entered_by=user, location=location)
+        # still active until the end date, but already closed
+        assert pairing.active()
+        with pytest.raises(ValueError, match="already closed"):
+            pairing.close(today() + dt_days(7), entered_by=user, location=location)
+        pairing.refresh_from_db()
+        assert pairing.ended_on == today() + dt_days(5)
+        assert self.sire.event_set.count() == 1
+
+    @pytest.mark.parametrize("ended_after_start", [0, -1])
+    def test_close_pairing_before_it_began(self, ended_after_start):
+        began_on = today() - dt_days(10)
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=began_on
+        )
+        with pytest.raises(ValueError, match="Ending date must be after beginning"):
+            pairing.close(
+                began_on + dt_days(ended_after_start),
+                entered_by=models.get_sentinel_user(),
+                location=Location.objects.get(pk=1),
+                comment="too early",
+            )
+        # neither the object nor the database is changed, and no events added
+        assert pairing.ended_on is None
+        assert pairing.comment == ""
+        pairing.refresh_from_db()
+        assert pairing.ended_on is None
+        assert self.sire.event_set.count() == 0
+
 
 @pytest.mark.usefixtures("starter_kit")
 class TestLocationModel:
@@ -2125,43 +2169,3 @@ class TestStatusModel:
                 adds=Status.AdditionType.EGG,
                 removes=Status.RemovalType.EXPECTED,
             )
-
-
-class TestModelPinnedBugs:
-    """Model behavior that looks wrong. Each test asserts what the code does now;
-    the BUG comment says what it probably should do."""
-
-    @pytest.fixture(autouse=True)
-    def setup_data(self, starter_kit):
-        species = Species.objects.get(pk=1)
-        status = models.get_birth_event_type()
-        self.user = models.get_sentinel_user()
-        self.aviary = Location.objects.get(pk=1)
-        self.nest = Location.objects.get(pk=2)
-        self.sire = Animal.objects.create_with_event(
-            species,
-            date=today() - dt_days(365),
-            status=status,
-            entered_by=self.user,
-            location=self.aviary,
-            sex=Animal.Sex.MALE,
-        )
-        self.dam = Animal.objects.create_with_event(
-            species,
-            date=today() - dt_days(365),
-            status=status,
-            entered_by=self.user,
-            location=self.aviary,
-            sex=Animal.Sex.FEMALE,
-        )
-
-    @pytest.mark.pinned_bug(
-        "close() on a pairing that has not begun yet says it is already closed"
-    )
-    def test_close_pairing_that_has_not_begun(self):
-        pairing = Pairing.objects.create(
-            sire=self.sire, dam=self.dam, began_on=today() + dt_days(3)
-        )
-        # BUG: the error message is wrong; the pairing is not closed
-        with pytest.raises(ValueError, match="already closed"):
-            pairing.close(today() + dt_days(5), entered_by=self.user)

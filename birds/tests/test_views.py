@@ -1218,6 +1218,48 @@ class TestPairingFormView(BasePairingTest):
         eggs = new_pairing.eggs().existing()
         assert eggs.count() == 0
 
+    def test_close_pairing_before_it_began(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        new_pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(10),
+            purpose="new pairing",
+            entered_by=self.test_user1,
+            location=Location.objects.get(pk=1),
+        )
+        response = self.client.post(
+            reverse("birds:end_pairing", args=[new_pairing.pk]),
+            {
+                "ended_on": new_pairing.began_on - dt_days(1),
+                "location": 1,
+                "entered_by": self.test_user1.pk,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_close.html")
+        errors = response.context["form"].non_field_errors()
+        assert "Ending date must be after beginning" in str(errors)
+        new_pairing.refresh_from_db()
+        assert new_pairing.ended_on is None
+
+    def test_close_pairing_that_is_already_closed(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        ended_on = self.pairing.ended_on
+        response = self.client.post(
+            reverse("birds:end_pairing", args=[self.pairing.pk]),
+            {
+                "ended_on": today(),
+                "location": 1,
+                "entered_by": self.test_user1.pk,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_close.html")
+        assert "already closed" in str(response.context["form"].non_field_errors())
+        self.pairing.refresh_from_db()
+        assert self.pairing.ended_on == ended_on
+
 
 class TestNewPairingEggForm(BasePairingTest):
     def test_initial_values_and_options(self):

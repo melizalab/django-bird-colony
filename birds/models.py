@@ -1572,19 +1572,25 @@ class Pairing(models.Model):
         comment: str | None = None,
         remove_unhatched: bool = False,
     ) -> None:
-        """Close an active pairing. Marks all remaining eggs as lost.
+        """Close an open pairing.
 
-        Raises a ValueError if the pairing is not active. Sets ended date and a
-        comment on the model. If `location` is not None, adds "moved" events to
-        the sire and the dam. If `remove_unhatched` is True, adds "lost" events
-        to all unhatched eggs.
+        Raises a ValueError if the pairing already has an end date, or if
+        `ended_on` is not after the date it began; the pairing is not changed.
+        Sets ended date and a comment on the model. If `location` is not None,
+        adds "moved" events to the sire and the dam. If `remove_unhatched` is
+        True, adds "lost" events to all unhatched eggs.
 
         """
-        if not self.active():
+        if self.ended_on is not None:
             raise ValueError(_("Pairing is already closed"))
+        if ended_on <= self.began_on:
+            raise ValueError(
+                _("Ending date must be after beginning (%(value)s)")
+                % {"value": self.began_on}
+            )
         self.ended_on = ended_on
         self.comment = comment or ""
-        self.save()  # will throw integrity error if ended_on <= began_on
+        self.save()
         status = Status.objects.get(name=MOVED_EVENT_NAME)
         if location is not None:
             Event.objects.create(

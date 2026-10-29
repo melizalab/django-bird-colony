@@ -31,6 +31,10 @@ Fixed
 * An animal's birth pairing includes eggs laid on the first or last day of
   the pairing, matching the pairing's list of eggs. Previously those eggs had
   no birth pairing. Eggs are not laid on these days in practice.
+* A pairing with a start date in the future can be closed, and a pairing
+  closed with an end date in the future can't be closed again. Whether a
+  pairing was already closed was decided from today's date. An end date that
+  isn't after the start is reported before anything is saved.
 
 0.15.0
 -------------------
