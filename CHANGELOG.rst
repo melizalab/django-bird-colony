@@ -50,6 +50,8 @@ Fixed
 * An animal with band number 0 (which can be entered in the admin) is named by
   its band, and its page no longer offers to band it. Band number 0 was
   treated as no band.
+* The tag form's date defaults to today in the colony's time zone. In the
+  evening it showed the next day, because it used the date in UTC.
 
 0.15.0
 -------------------

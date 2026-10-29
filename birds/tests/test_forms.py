@@ -12,6 +12,7 @@ from unittest import mock
 
 import pytest
 from django.forms import formset_factory
+from django.utils import timezone
 
 from birds import forms as birds_forms
 from birds import models
@@ -93,6 +94,21 @@ class TestTagChangeForm:
         user = models.get_sentinel_user()
         form = TagChangeForm({"date": today(), "entered_by": user})
         assert form.is_valid()
+
+    def test_initial_date_is_today(self):
+        initial = TagChangeForm()["date"].initial
+        assert isinstance(initial, datetime.date)
+        assert initial == timezone.localdate()
+
+    def test_initial_date_is_local_date_in_evening(self):
+        local_tz = timezone.get_current_timezone()
+        evening = datetime.datetime(2026, 10, 29, 21, 30, tzinfo=local_tz)
+        # in UTC it is already the next day
+        utc_now = evening.astimezone(datetime.UTC)
+        assert utc_now.date() == datetime.date(2026, 10, 30)
+        with mock.patch.object(timezone, "now", return_value=utc_now):
+            initial = TagChangeForm()["date"].initial
+        assert initial == datetime.date(2026, 10, 29)
 
 
 class TestNewBandForm:
@@ -1001,12 +1017,3 @@ class TestFormPinnedBugs:
         )
         # BUG: an open-ended pairing from 60 days ago overlaps the closed one
         assert form.is_valid()
-
-    @pytest.mark.pinned_bug(
-        "TagChangeForm's initial date is a bound method, not a date"
-    )
-    def test_tag_change_form_initial_date(self):
-        initial = TagChangeForm()["date"].initial
-        # BUG: the initial lambda returns timezone.now().date without calling it
-        assert not isinstance(initial, datetime.date)
-        assert callable(initial)

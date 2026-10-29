@@ -266,7 +266,7 @@ class TagChangeForm(forms.Form):
     """
 
     date = forms.DateField(
-        initial=lambda: timezone.now().date,
+        initial=timezone.localdate,
         widget=forms.DateInput(attrs={"class": "form-control", "type": "date"}),
         help_text="Date of tag changes (defaults to today)",
         required=True,
