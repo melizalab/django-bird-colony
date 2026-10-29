@@ -1049,14 +1049,19 @@ class TestPairingModel:
                 ended_on=today() - dt_days(5),
             )
 
-    @pytest.mark.review(
-        "the second 'active after it began' check queries began_on, not ended_on"
-    )
     def test_pairing_active_on_date(self):
-        # the date logic for whether a pair is active is a little different from
-        # some of the other statuses.
+        # A pairing is active from began_on (inclusive) until ended_on
+        # (exclusive), or indefinitely if it has no ended_on. The date logic is
+        # a little different from some of the other statuses. Each date is
+        # checked with both Pairing.active() and the queryset filter
+        # Pairing.objects.active(), which implement the rule separately.
         pairing_began_on = today() - dt_days(10)
+        # a date after the start, checked while the pairing is still open
+        date_after_start = pairing_began_on + dt_days(5)
+        # the date the pairing is closed on, partway through the test
         pairing_ended_on = today() - dt_days(2)
+
+        # first, an open pairing (no ended_on)
         pairing = Pairing.objects.create(
             sire=self.sire, dam=self.dam, began_on=pairing_began_on
         )
@@ -1073,12 +1078,13 @@ class TestPairingModel:
             on_date=pairing_began_on
         ), "unclosed pairing is active on the day it began"
         assert pairing.active(
-            on_date=pairing_ended_on
+            on_date=date_after_start
         ), "unclosed pairing is active after it began"
-        # REVIEW: on_date should probably be pairing_ended_on (copy of the check above)
         assert pairing in Pairing.objects.active(
-            on_date=pairing_began_on
+            on_date=date_after_start
         ), "unclosed pairing is active after it began"
+
+        # then close the pairing and check the same dates plus the end date
         pairing.ended_on = pairing_ended_on
         pairing.save()
         assert not pairing.active(
@@ -1093,6 +1099,8 @@ class TestPairingModel:
         assert pairing in Pairing.objects.active(
             on_date=pairing_began_on
         ), "closed pairing is active on the day it began"
+        # TODO: check that the closed pairing is active on a date between
+        # began_on and ended_on (e.g. date_after_start)
         assert not pairing.active(
             on_date=pairing_ended_on
         ), "closed pairing is inactive on the day it ended"
@@ -1707,7 +1715,6 @@ class TestMeasurementModel:
             measurements
         )
 
-    @pytest.mark.review("assert measures.count(), 2 does not check the count is 2")
     def test_event_measures(self):
         species = Species.objects.get(pk=1)
         bird = Animal.objects.create(species=species)
@@ -1721,8 +1728,7 @@ class TestMeasurementModel:
             animal=bird, status=status, date=today() - dt_days(10), entered_by=user
         )
         measures = event.measures()
-        # REVIEW: 2 is the assertion message, so this only checks count() != 0
-        assert measures.count(), 2
+        assert measures.count() == 2
         assert all(measure.measurement_value is None for measure in measures)
 
         measurement = Measurement.objects.create(
@@ -1797,12 +1803,6 @@ class TestStatusModel:
                 adds=Status.AdditionType.EGG,
                 removes=Status.RemovalType.EXPECTED,
             )
-
-
-@pytest.mark.review("class contains no tests")
-@pytest.mark.usefixtures("starter_kit")
-class TestAnimalLifeHistoryModel:
-    """Test the pedigree-related life history caching - event related stuff is under AnimalModelTests"""
 
 
 class TestModelPinnedBugs:

@@ -697,14 +697,14 @@ class TestNewAnimalFormView:
         assert response.status_code == 302
         assert response.url.startswith("/accounts/login/")
 
-    @pytest.mark.review("unfinished: the options check is a TODO with no assertion")
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(reverse("birds:new_animal"))
         assert response.status_code == 200
-        # TODO only status types that add should be given as options
-        # REVIEW: the next line is a no-op query; nothing is asserted
-        Status.objects.filter(adds=True)
+        # only status types that add an animal should be given as options
+        options = response.context["form"].fields["acq_status"].queryset
+        assert Counter(options) == Counter(Status.objects.filter(adds__isnull=False))
+        assert Status.objects.get(name=models.NOTE_EVENT_NAME) not in options
 
     def test_transfer_creates_bird_and_events(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")

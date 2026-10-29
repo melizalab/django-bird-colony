@@ -505,9 +505,6 @@ class TestNewPairingForm:
         )
         assert not form.is_valid()
 
-    @pytest.mark.review(
-        "sire and dam are swapped, so the form fails on sex, not the active pairing"
-    )
     def test_in_active_pairing(self):
         _pairing = Pairing.objects.create(
             sire=self.sire,
@@ -516,18 +513,15 @@ class TestNewPairingForm:
         )
         form = NewPairingForm(
             {
-                # REVIEW: sire/dam swapped
-                "sire": self.dam,
-                "dam": self.sire,
+                "sire": self.sire,
+                "dam": self.dam,
                 "entered_by": self.user,
                 "began_on": today(),
             }
         )
         assert not form.is_valid()
+        assert "already in an active pairing" in str(form.non_field_errors())
 
-    @pytest.mark.review(
-        "sire and dam are swapped, so the form fails on sex, not the overlap"
-    )
     def test_overlaps_pairing(self):
         _pairing = Pairing.objects.create(
             sire=self.sire,
@@ -537,14 +531,16 @@ class TestNewPairingForm:
         )
         form = NewPairingForm(
             {
-                # REVIEW: sire/dam swapped
-                "sire": self.dam,
-                "dam": self.sire,
+                "sire": self.sire,
+                "dam": self.dam,
                 "entered_by": self.user,
                 "began_on": today() - dt_days(10),
             }
         )
         assert not form.is_valid()
+        assert "overlaps with an existing pairing for sire" in str(
+            form.non_field_errors()
+        )
 
 
 class TestBreedingCheckForm:
