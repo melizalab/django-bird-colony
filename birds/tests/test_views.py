@@ -931,6 +931,27 @@ class TestEventFormView:
         assert response.status_code == 302
         assert response.url.startswith("/accounts/login/")
 
+    def test_cannot_edit_event_without_login(self):
+        event = self.animal.event_set.first()
+        url = reverse("birds:event_entry", args=[event.id])
+        response = self.client.get(url)
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
+        response = self.client.post(
+            url,
+            {
+                "date": event.date,
+                "status": event.status.pk,
+                "location": event.location.pk,
+                "entered_by": self.test_user1.pk,
+                "description": "edited anonymously",
+            },
+        )
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
+        event.refresh_from_db()
+        assert event.description != "edited anonymously"
+
     def test_initial_values_and_options(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         response = self.client.get(
@@ -1830,24 +1851,6 @@ class TestViewPinnedBugs:
 
     def login(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
-
-    @pytest.mark.pinned_bug("events/<id>/change/ does not require login")
-    def test_edit_event_without_login(self):
-        event = self.sire.event_set.first()
-        response = self.client.post(
-            reverse("birds:event_entry", args=[event.id]),
-            {
-                "date": event.date,
-                "status": event.status.pk,
-                "location": event.location.pk,
-                "entered_by": self.test_user1.pk,
-                "description": "edited anonymously",
-            },
-        )
-        # BUG: should redirect to the login page and leave the event alone
-        assertRedirects(response, reverse("birds:animal", args=[self.sire.uuid]))
-        event.refresh_from_db()
-        assert event.description == "edited anonymously"
 
     @pytest.mark.pinned_bug("event_entry crashes when the posted event form is invalid")
     def test_invalid_event_form(self):

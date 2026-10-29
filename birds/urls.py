@@ -74,7 +74,7 @@ urlpatterns = [
     ),
     path(
         "events/<int:event>/change/",
-        views.event_entry,
+        login_required(views.event_entry),
         name="event_entry",
     ),
     path(

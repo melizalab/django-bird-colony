@@ -56,6 +56,8 @@ Fixed
   previous pairings ended. Previously, it only checked whether the start
   date fell within a previous pairing, so a backdated pairing that overlapped
   a later one was accepted.
+* Editing an event requires logging in. The edit page could be used to change
+  events without logging in.
 
 0.15.0
 -------------------
