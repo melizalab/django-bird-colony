@@ -1508,19 +1508,21 @@ class Pairing(models.Model):
 
     def last_location(self, on_date: datetime.date | None = None) -> Location | None:
         """Returns the location recorded in the most recent event for the sire
-        or dam. For an inactive pair, only events between the beginning and
-        ending are considered. For an active pair, only dates between the
-        beginning and `on_date` (or today if not specified) are considered.
-        Returns None if no events match these criteria. This method will be
-        masked if with_location() is used on the queryset.
+        or dam. Only events between the beginning and `on_date` (or today if
+        not specified) are considered. For an inactive pair, events on or after
+        the day it ended are also excluded, so a closed pairing reports where
+        it was located rather than where the birds were moved when it was
+        closed. Returns None if no events match these criteria. This method
+        will be masked if with_location() is used on the queryset.
 
         """
-        end_date = on_date or self.ended_on or datetime.date.today()
         qs = Event.objects.filter(
             animal__in=(self.sire, self.dam),
             date__gte=self.began_on,
-            date__lte=end_date,
+            date__lte=on_date or datetime.date.today(),
         )
+        if self.ended_on is not None:
+            qs = qs.filter(date__lt=self.ended_on)
         try:
             return qs.exclude(location__isnull=True).latest().location
         except (AttributeError, Event.DoesNotExist):

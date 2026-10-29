@@ -465,6 +465,24 @@ class TestBreedingReport(BaseColonyTest):
         for i, day in enumerate(pairing["counts"]):
             assert day == {"egg": i + 1}
 
+    def test_closed_pairing_shows_where_it_was(self):
+        user = models.get_sentinel_user()
+        aviary = Location.objects.get(pk=1)
+        other_nest = Location.objects.create(name="Nest 2", nest=True)
+        # close the pairing within the report window, moving the birds to the
+        # aviary, then move the dam to another nest (e.g. for a new pairing)
+        self.pairing.close(today() - dt_days(2), entered_by=user, location=aviary)
+        Event.objects.create(
+            animal=self.dam,
+            status=Status.objects.get(name=models.MOVED_EVENT_NAME),
+            date=today(),
+            entered_by=user,
+            location=other_nest,
+        )
+        response = self.client.get(reverse("birds:breeding-summary"))
+        pairs = {p["pair"]: p for p in response.context["pairs"]}
+        assert pairs[self.pairing]["location"] == self.nest
+
 
 class TestEventSummary:
     @pytest.fixture(autouse=True)

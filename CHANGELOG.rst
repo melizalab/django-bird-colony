@@ -23,6 +23,11 @@ Fixed
   the sire with another dam were counted if their dates fell within the pairing.
   This never happens in practice, but it brings the query in line with how other
   pairing-related queries work.
+* The breeding report now shows where a pairing that ended during the report
+  *was* located. Previously, it incorrectly showed where the sire or dam was
+  moved when the pairing was closed, or a later location such as the nest of a
+  new pairing. ``Pairing.last_location()`` no longer counts events on or after
+  the day a pairing ended.
 
 0.15.0
 -------------------

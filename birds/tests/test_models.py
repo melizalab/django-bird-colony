@@ -1721,13 +1721,48 @@ class TestPairingModel:
         assert (
             pairing.last_location(on_date=pairing_began_on) == location_2
         ), "pairing location after pairing began should be last location of sire or dam"
+        # the move to location_1 when the pairing was closed is on ended_on,
+        # which is excluded
         assert (
-            pairing.last_location(on_date=pairing_ended_on) == location_1
-        ), "pairing location when pairing ended should be last location in the pairing interval"
+            pairing.last_location(on_date=pairing_ended_on) == location_2
+        ), "pairing location when pairing ended should be last location before it ended"
         assert (
             pairing.last_location(on_date=pairing_ended_on + datetime.timedelta(1))
-            == location_1
-        ), "pairing location after pairing ended should be last location in the pairing interval"
+            == location_2
+        ), "pairing location after pairing ended should be last location before it ended"
+
+    def test_closed_pairing_last_location_ignores_later_events(self):
+        user = models.get_sentinel_user()
+        nest = Location.objects.get(pk=2)
+        aviary = Location.objects.get(pk=1)
+        other_nest = Location.objects.create(name="Nest 2", nest=True)
+        pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(10),
+            purpose="testing",
+            entered_by=user,
+            location=nest,
+        )
+        # closing moves the birds to the aviary, and later the sire moves to
+        # another nest
+        pairing.close(today() - dt_days(5), entered_by=user, location=aviary)
+        Event.objects.create(
+            animal=self.sire,
+            status=Status.objects.get(name="moved"),
+            date=today(),
+            entered_by=user,
+            location=other_nest,
+        )
+        assert (
+            pairing.last_location() == nest
+        ), "closed pairing should report where it was, not where the birds went"
+        assert (
+            pairing.last_location(on_date=today()) == nest
+        ), "events on or after the day the pairing ended should not count"
+        assert (
+            pairing.last_location(on_date=today() - dt_days(7)) == nest
+        ), "dates during the pairing should still use events up to that date"
 
     def test_pairing_close_with_location(self):
         pairing = Pairing.objects.create(
@@ -1754,8 +1789,8 @@ class TestPairingModel:
             sire_events.first().date == date
         ), "sire's event date should be the date when the pairing closed"
         assert (
-            pairing.last_location() == location
-        ), "closed pairing's location should be that of the last event in the pairing"
+            pairing.last_location() is None
+        ), "moves made when the pairing was closed are not part of its location"
         dam_events = self.dam.event_set.all()
         assert (
             dam_events.count() == 1
@@ -2085,32 +2120,6 @@ class TestModelPinnedBugs:
             location=self.aviary,
             sex=Animal.Sex.FEMALE,
         )
-
-    @pytest.mark.pinned_bug(
-        "last_location(on_date) for a closed pairing includes events after it ended"
-    )
-    def test_closed_pairing_last_location_includes_later_events(self):
-        pairing = Pairing.objects.create_with_events(
-            sire=self.sire,
-            dam=self.dam,
-            began_on=today() - dt_days(10),
-            purpose="testing",
-            entered_by=self.user,
-            location=self.nest,
-        )
-        pairing.close(today() - dt_days(5), entered_by=self.user, location=self.aviary)
-        # sire moves back to the nest after the pairing ended
-        Event.objects.create(
-            animal=self.sire,
-            status=Status.objects.get(name="moved"),
-            date=today(),
-            entered_by=self.user,
-            location=self.nest,
-        )
-        assert pairing.last_location() == self.aviary
-        # BUG: docstring says only events between began_on and ended_on are
-        # considered for an inactive pair, so this should be self.aviary
-        assert pairing.last_location(on_date=today()) == self.nest
 
     @pytest.mark.pinned_bug(
         "birth_pairing() is None for an egg laid on the day the pairing began"
