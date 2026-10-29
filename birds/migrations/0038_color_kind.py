@@ -4,15 +4,22 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('birds', '0037_remove_animal_reserved_by'),
+        ("birds", "0037_remove_animal_reserved_by"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='color',
-            name='kind',
-            field=models.CharField(choices=[('available', 'Actively used band color'), ('historical', 'Previously used band color'), ('external', 'Band color/type from another lab')], default='available', max_length=12),
+            model_name="color",
+            name="kind",
+            field=models.CharField(
+                choices=[
+                    ("available", "Actively used band color"),
+                    ("historical", "Previously used band color"),
+                    ("external", "Band color/type from another lab"),
+                ],
+                default="available",
+                max_length=12,
+            ),
         ),
     ]

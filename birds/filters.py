@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright 2014-2026 C Daniel Meliza and contributors
 
+from django.db.models import Q
 from django_filters import rest_framework as filters
 
 from birds.models import Animal, Event, Measurement, Sample
@@ -9,7 +10,7 @@ from birds.models import Animal, Event, Measurement, Sample
 
 class AnimalFilter(filters.FilterSet):
     uuid = filters.CharFilter(field_name="uuid", lookup_expr="istartswith")
-    color = filters.CharFilter(field_name="band_color__name", lookup_expr="iexact")
+    color = filters.CharFilter(method="by_color")
     band = filters.NumberFilter(field_name="band_number", lookup_expr="exact")
     species = filters.CharFilter(field_name="species__code", lookup_expr="iexact")
     plumage = filters.CharFilter(field_name="plumage__name", lookup_expr="icontains")
@@ -21,6 +22,11 @@ class AnimalFilter(filters.FilterSet):
 
     def is_alive(self, queryset, name, value):
         return queryset.alive()
+
+    def by_color(self, queryset, name, value):
+        return queryset.filter(
+            Q(band_color__name__iexact=value) | Q(band_color__abbrv__iexact=value)
+        )
 
     class Meta:
         model = Animal

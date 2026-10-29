@@ -151,6 +151,22 @@ class AnimalViewTests(BaseColonyTest):
         self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
         self.assertDictEqual(response.context["query"], {"living": ["True"]})
 
+    def test_list_view_filter_by_band_color(self):
+        response = self.client.get(reverse("birds:animals") + "?color=blue")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
+        response = self.client.get(reverse("birds:animals") + "?color=red")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["animal_list"]), 0)
+
+    def test_list_view_filter_by_band_abbrv(self):
+        response = self.client.get(reverse("birds:animals") + "?color=B")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["animal_list"]), 2 + self.n_children)
+        response = self.client.get(reverse("birds:animals") + "?color=R")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["animal_list"]), 0)
+
     def test_bird_detail_404_invalid_bird_id(self):
         id = uuid.uuid4()
         response = self.client.get(reverse("birds:animal", args=[id]))
