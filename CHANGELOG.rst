@@ -15,6 +15,9 @@ Fixed
 * Animals with events can be deleted again, including from the admin. The
   delete failed with an integrity error because deleting the animal's events
   re-created its cached life history.
+* Recomputing the inbreeding coefficient of a dead animal with no hatched
+  children no longer stores -1. The animal is not in the pedigree used for
+  the calculation, so its existing value is kept.
 
 0.15.0
 -------------------

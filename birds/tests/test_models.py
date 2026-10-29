@@ -931,6 +931,103 @@ class TestParentModel:
             bird.history.inbreeding_coefficient == 0.25
         ), "double grandchild should have inbreeding of 0.25"
 
+    def test_inbreeding_coefficient_kept_after_death(self):
+        # dead animals without hatched children are left out of the pedigree,
+        # so recomputing their inbreeding should keep the value from when they
+        # were alive
+        species = Species.objects.get(pk=1)
+        born_status = models.get_birth_event_type()
+        user = models.get_sentinel_user()
+        location = Location.objects.get(pk=2)
+        sire = Animal.objects.create_with_event(
+            species,
+            date=today() - dt_days(365),
+            entered_by=user,
+            location=location,
+            status=born_status,
+            sex=Animal.Sex.MALE,
+        )
+        dam = Animal.objects.create_with_event(
+            species,
+            date=today() - dt_days(365),
+            entered_by=user,
+            location=location,
+            status=born_status,
+            sex=Animal.Sex.FEMALE,
+        )
+        son = Animal.objects.create_from_parents(
+            sire=sire,
+            dam=dam,
+            date=today() - dt_days(100),
+            status=born_status,
+            entered_by=user,
+            location=location,
+            sex=Animal.Sex.MALE,
+        )
+        # a full sibling of the son (not inbred) and a child of the son and his
+        # mother (inbreeding 0.25); neither has children of its own
+        sibling = Animal.objects.create_from_parents(
+            sire=sire,
+            dam=dam,
+            date=today() - dt_days(50),
+            status=born_status,
+            entered_by=user,
+            location=location,
+        )
+        inbred = Animal.objects.create_from_parents(
+            sire=son,
+            dam=dam,
+            date=today() - dt_days(50),
+            status=born_status,
+            entered_by=user,
+            location=location,
+        )
+        children = {"outbred": sibling, "inbred": inbred}
+        expected = {"outbred": 0.0, "inbred": 0.25}
+        for key, child in children.items():
+            Event.objects.create(
+                animal=child,
+                status=models.get_death_event_type(),
+                date=today(),
+                entered_by=user,
+            )
+            child = Animal.objects.get(pk=child.pk)
+            assert child not in Animal.objects.for_pedigree()
+            child.history.update_from_pedigree()
+            assert (
+                Animal.objects.get(pk=child.pk).history.inbreeding_coefficient
+                == expected[key]
+            ), f"{key} child lost its inbreeding coefficient after death"
+
+    def test_inbreeding_coefficient_not_invented_after_death(self):
+        species = Species.objects.get(pk=1)
+        born_status = models.get_birth_event_type()
+        user = models.get_sentinel_user()
+        location = Location.objects.get(pk=2)
+        sire = Animal.objects.create(species=species, sex=Animal.Sex.MALE)
+        dam = Animal.objects.create(species=species, sex=Animal.Sex.FEMALE)
+        child = Animal.objects.create_from_parents(
+            sire=sire,
+            dam=dam,
+            date=today() - dt_days(10),
+            status=born_status,
+            entered_by=user,
+            location=location,
+        )
+        Event.objects.create(
+            animal=child,
+            status=models.get_death_event_type(),
+            date=today(),
+            entered_by=user,
+        )
+        AnimalLifeHistory.objects.filter(animal=child).update(
+            inbreeding_coefficient=None
+        )
+        child = Animal.objects.get(pk=child.pk)
+        child.history.update_from_pedigree()
+        # never computed while alive, so it stays unknown
+        assert Animal.objects.get(pk=child.pk).history.inbreeding_coefficient is None
+
 
 @pytest.mark.usefixtures("starter_kit")
 class TestEventModel:
@@ -2003,31 +2100,6 @@ class TestModelPinnedBugs:
         annotated = Pairing.objects.with_progeny_stats().get(pk=pairing.pk)
         # BUG: should be 0 to match pairing.eggs()
         assert annotated.n_eggs == 1
-
-    @pytest.mark.pinned_bug(
-        "update_from_pedigree() sets -1.0 for an animal missing from the pedigree"
-    )
-    def test_inbreeding_of_dead_childless_animal(self):
-        kid = Animal.objects.create_from_parents(
-            sire=self.sire,
-            dam=self.dam,
-            date=today() - dt_days(3),
-            status=models.get_birth_event_type(),
-            entered_by=self.user,
-            location=self.nest,
-        )
-        assert Animal.objects.get(pk=kid.pk).history.inbreeding_coefficient == 0.0
-        Event.objects.create(
-            animal=kid,
-            status=models.get_death_event_type(),
-            date=today(),
-            entered_by=self.user,
-        )
-        kid = Animal.objects.get(pk=kid.pk)
-        kid.history.update_from_pedigree()
-        # BUG: Pedigree.index() returns 0 for a missing animal instead of
-        # raising, so the KeyError fallback never runs and F[0] = -1 is used
-        assert Animal.objects.get(pk=kid.pk).history.inbreeding_coefficient == -1.0
 
     @pytest.mark.pinned_bug(
         "close() on a pairing that has not begun yet says it is already closed"

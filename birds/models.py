@@ -1147,17 +1147,19 @@ class AnimalLifeHistory(models.Model):
             self.save(update_fields=["inbreeding_coefficient"])
             return
         # Pedigree calculation only uses living animals + dead ancestors
-        pedigree_animals = Animal.objects.for_pedigree()
-        ped = pedigree.Pedigree.from_animals(
-            [(animal.uuid, animal.sire, animal.dam) for animal in pedigree_animals]
-        )
+        pedigree_animals = [
+            (animal.uuid, animal.sire, animal.dam)
+            for animal in Animal.objects.for_pedigree()
+        ]
+        if self.animal.uuid not in {uuid for uuid, _, _ in pedigree_animals}:
+            # Dead animals without hatched children are left out of the
+            # pedigree. Inbreeding is fixed by ancestry, so a value computed
+            # while the animal was alive is still correct; keep it.
+            return
+        ped = pedigree.Pedigree.from_animals(pedigree_animals)
         inbreeding_coeffs = ped.get_inbreeding()
-        try:
-            animal_index = ped.index(self.animal.uuid)
-            self.inbreeding_coefficient = float(inbreeding_coeffs[animal_index])
-        except (KeyError, IndexError):
-            # Animal not found in pedigree (shouldn't happen but just in case)
-            self.inbreeding_coefficient = 0.0
+        animal_index = ped.index(self.animal.uuid)
+        self.inbreeding_coefficient = float(inbreeding_coeffs[animal_index])
         self.save(update_fields=["inbreeding_coefficient"])
 
 
