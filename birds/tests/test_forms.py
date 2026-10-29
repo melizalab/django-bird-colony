@@ -838,3 +838,146 @@ class TestParentChoicesDate:
 
     def test_new_animal_form_choices_follow_the_date(self):
         self.check_choices("NewAnimalForm")
+
+
+class TestFormPinnedBugs:
+    """Form behavior that looks wrong. Each test asserts what the code does now;
+    the BUG comment says what it probably should do."""
+
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
+        status = models.get_birth_event_type()
+        self.user = models.get_sentinel_user()
+        self.location = Location.objects.get(pk=2)
+        self.species = Species.objects.get(pk=1)
+        self.sire = Animal.objects.create_with_event(
+            species=self.species,
+            status=status,
+            date=today() - dt_days(365),
+            entered_by=self.user,
+            location=self.location,
+            sex=Animal.Sex.MALE,
+            band_number=1,
+        )
+        self.dam = Animal.objects.create_with_event(
+            species=self.species,
+            status=status,
+            date=today() - dt_days(365),
+            entered_by=self.user,
+            location=self.location,
+            sex=Animal.Sex.FEMALE,
+            band_number=2,
+        )
+
+    def closed_pairing(self, began_on, ended_on):
+        pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=began_on,
+            purpose="testing",
+            entered_by=self.user,
+            location=self.location,
+        )
+        pairing.close(ended_on, entered_by=self.user)
+        return pairing
+
+    @pytest.mark.pinned_bug("NewPairingForm.clean() raises KeyError without began_on")
+    def test_new_pairing_without_began_on(self):
+        form = NewPairingForm(
+            {"sire": self.sire.pk, "dam": self.dam.pk, "entered_by": self.user.pk}
+        )
+        # BUG: should be invalid with a field error, not raise
+        with pytest.raises(KeyError, match="began_on"):
+            form.is_valid()
+
+    @pytest.mark.pinned_bug(
+        "NewPairingForm treats ended_on as inclusive, unlike Pairing.active()"
+    )
+    def test_new_pairing_on_day_previous_pairing_ended(self):
+        ended_on = today() - dt_days(1)
+        pairing = self.closed_pairing(today() - dt_days(30), ended_on)
+        assert not pairing.active(on_date=ended_on)
+        form = NewPairingForm(
+            {
+                "sire": self.sire.pk,
+                "dam": self.dam.pk,
+                "entered_by": self.user.pk,
+                "began_on": ended_on,
+            }
+        )
+        # BUG: the old pairing is not active on ended_on, so a new pairing
+        # starting that day should be allowed
+        assert not form.is_valid()
+        assert "overlaps" in str(form.non_field_errors())
+
+    @pytest.mark.pinned_bug(
+        "NewPairingForm misses an open-ended pairing starting before an old one"
+    )
+    def test_new_pairing_backdated_before_previous_pairing(self):
+        self.closed_pairing(today() - dt_days(30), today() - dt_days(1))
+        form = NewPairingForm(
+            {
+                "sire": self.sire.pk,
+                "dam": self.dam.pk,
+                "entered_by": self.user.pk,
+                "began_on": today() - dt_days(60),
+            }
+        )
+        # BUG: an open-ended pairing from 60 days ago overlaps the closed one
+        assert form.is_valid()
+
+    @pytest.mark.pinned_bug("NewAnimalForm.clean() raises KeyError on an invalid band")
+    def test_new_animal_with_invalid_band_number(self):
+        form = NewAnimalForm(
+            {
+                "acq_status": Status.objects.get(name="transferred in").pk,
+                "acq_date": today(),
+                "banding_date": today(),
+                "sex": "M",
+                "species": self.species.pk,
+                "band_number": 0,
+                "location": self.location.pk,
+                "user": self.user.pk,
+            }
+        )
+        # BUG: should be invalid with a field error (min_value=1), not raise
+        with pytest.raises(KeyError, match="band_number"):
+            form.is_valid()
+
+    @pytest.mark.pinned_bug("NewBandForm.clean() raises KeyError on an invalid band")
+    def test_new_band_with_invalid_band_number(self):
+        form = NewBandForm(
+            {
+                "banding_date": today(),
+                "band_number": 0,
+                "sex": "M",
+                "user": self.user.pk,
+            }
+        )
+        # BUG: should be invalid with a field error (min_value=1), not raise
+        with pytest.raises(KeyError, match="band_number"):
+            form.is_valid()
+
+    @pytest.mark.pinned_bug(
+        "BreedingCheckForm.clean() raises KeyError on a negative count"
+    )
+    @pytest.mark.parametrize("field", ["eggs", "chicks"])
+    def test_breeding_check_with_negative_count(self, field):
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
+        )
+        data = {"pairing": pairing.pk, "location": self.location.pk, "eggs": 0}
+        data |= {"chicks": 0, field: -1}
+        form = BreedingCheckForm(data)
+        # BUG: should be invalid with a field error (min_value=0), not raise
+        with pytest.raises(KeyError, match=field):
+            form.is_valid()
+
+    @pytest.mark.pinned_bug(
+        "TagChangeForm's initial date is a bound method, not a date"
+    )
+    def test_tag_change_form_initial_date(self):
+        initial = TagChangeForm()["date"].initial
+        # BUG: the initial lambda returns timezone.now().date without calling it
+        assert not isinstance(initial, datetime.date)
+        assert callable(initial)

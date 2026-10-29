@@ -11,6 +11,10 @@ def pytest_configure(config):
         "markers",
         "review(reason): the test may not check what it claims to; needs review",
     )
+    config.addinivalue_line(
+        "markers",
+        "pinned_bug(reason): asserts current behavior that is believed to be a bug",
+    )
 
 
 @pytest.fixture

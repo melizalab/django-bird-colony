@@ -1803,3 +1803,198 @@ class TestStatusModel:
 @pytest.mark.usefixtures("starter_kit")
 class TestAnimalLifeHistoryModel:
     """Test the pedigree-related life history caching - event related stuff is under AnimalModelTests"""
+
+
+class TestModelPinnedBugs:
+    """Model behavior that looks wrong. Each test asserts what the code does now;
+    the BUG comment says what it probably should do."""
+
+    @pytest.fixture(autouse=True)
+    def setup_data(self, starter_kit):
+        species = Species.objects.get(pk=1)
+        status = models.get_birth_event_type()
+        self.user = models.get_sentinel_user()
+        self.aviary = Location.objects.get(pk=1)
+        self.nest = Location.objects.get(pk=2)
+        self.sire = Animal.objects.create_with_event(
+            species,
+            date=today() - dt_days(365),
+            status=status,
+            entered_by=self.user,
+            location=self.aviary,
+            sex=Animal.Sex.MALE,
+        )
+        self.dam = Animal.objects.create_with_event(
+            species,
+            date=today() - dt_days(365),
+            status=status,
+            entered_by=self.user,
+            location=self.aviary,
+            sex=Animal.Sex.FEMALE,
+        )
+
+    @pytest.mark.pinned_bug(
+        "acquisition_event() returns the earliest acquisition; docstring says most recent"
+    )
+    def test_acquisition_event_returns_earliest(self):
+        bird = Animal.objects.create(species=self.sire.species)
+        status = Status.objects.get(name="transferred in")
+        earliest = Event.objects.create(
+            animal=bird, status=status, date=today() - dt_days(20), entered_by=self.user
+        )
+        _latest = Event.objects.create(
+            animal=bird, status=status, date=today() - dt_days(5), entered_by=self.user
+        )
+        # BUG: docstring says the most recent acquisition event is returned
+        assert bird.acquisition_event() == earliest
+
+    @pytest.mark.pinned_bug(
+        "removal_event() returns the latest removal; docstring says the first one"
+    )
+    def test_removal_event_returns_latest(self):
+        bird = Animal.objects.create(species=self.sire.species)
+        _first = Event.objects.create(
+            animal=bird,
+            status=Status.objects.get(name="transferred out"),
+            date=today() - dt_days(3),
+            entered_by=self.user,
+        )
+        latest = Event.objects.create(
+            animal=bird,
+            status=Status.objects.get(name="died"),
+            date=today() - dt_days(1),
+            entered_by=self.user,
+        )
+        # BUG: docstring says the first removal event is returned
+        assert bird.removal_event() == latest
+
+    @pytest.mark.pinned_bug(
+        "last_location(on_date) for a closed pairing includes events after it ended"
+    )
+    def test_closed_pairing_last_location_includes_later_events(self):
+        pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(10),
+            purpose="testing",
+            entered_by=self.user,
+            location=self.nest,
+        )
+        pairing.close(today() - dt_days(5), entered_by=self.user, location=self.aviary)
+        # sire moves back to the nest after the pairing ended
+        Event.objects.create(
+            animal=self.sire,
+            status=Status.objects.get(name="moved"),
+            date=today(),
+            entered_by=self.user,
+            location=self.nest,
+        )
+        assert pairing.last_location() == self.aviary
+        # BUG: docstring says only events between began_on and ended_on are
+        # considered for an inactive pair, so this should be self.aviary
+        assert pairing.last_location(on_date=today()) == self.nest
+
+    @pytest.mark.pinned_bug(
+        "birth_pairing() is None for an egg laid on the day the pairing began"
+    )
+    def test_birth_pairing_excludes_egg_laid_on_began_on(self):
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
+        )
+        egg = pairing.create_egg(pairing.began_on, entered_by=self.user)
+        assert egg in pairing.eggs()
+        # BUG: began_on is inclusive everywhere else, so this should be pairing
+        assert egg.birth_pairing() is None
+
+    @pytest.mark.pinned_bug(
+        "eggs() includes an egg laid on ended_on, but birth_pairing() does not"
+    )
+    def test_birth_pairing_and_eggs_disagree_on_ended_on(self):
+        pairing = Pairing.objects.create(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(10),
+            ended_on=today() - dt_days(2),
+        )
+        egg = pairing.create_egg(pairing.ended_on, entered_by=self.user)
+        # BUG: the two methods should agree; Pairing's docstring says ended_on
+        # is exclusive, which would make eggs() the one that is wrong
+        assert egg in pairing.eggs()
+        assert egg.birth_pairing() is None
+
+    @pytest.mark.pinned_bug(
+        "with_progeny_stats counts the sire's eggs with any dam, unlike eggs()"
+    )
+    def test_progeny_stats_count_eggs_from_other_dam(self):
+        other_dam = Animal.objects.create_with_event(
+            self.sire.species,
+            date=today() - dt_days(365),
+            status=models.get_birth_event_type(),
+            entered_by=self.user,
+            location=self.aviary,
+            sex=Animal.Sex.FEMALE,
+        )
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=other_dam, began_on=today() - dt_days(10)
+        )
+        # an egg from the sire and a different dam, laid during the pairing
+        Animal.objects.create_from_parents(
+            sire=self.sire,
+            dam=self.dam,
+            date=today() - dt_days(2),
+            status=models.get_unborn_creation_event_type(),
+            entered_by=self.user,
+            location=self.nest,
+        )
+        assert pairing.eggs().count() == 0
+        annotated = Pairing.objects.with_progeny_stats().get(pk=pairing.pk)
+        # BUG: should be 0 to match pairing.eggs()
+        assert annotated.n_eggs == 1
+
+    @pytest.mark.pinned_bug(
+        "update_from_pedigree() sets -1.0 for an animal missing from the pedigree"
+    )
+    def test_inbreeding_of_dead_childless_animal(self):
+        kid = Animal.objects.create_from_parents(
+            sire=self.sire,
+            dam=self.dam,
+            date=today() - dt_days(3),
+            status=models.get_birth_event_type(),
+            entered_by=self.user,
+            location=self.nest,
+        )
+        assert Animal.objects.get(pk=kid.pk).history.inbreeding_coefficient == 0.0
+        Event.objects.create(
+            animal=kid,
+            status=models.get_death_event_type(),
+            date=today(),
+            entered_by=self.user,
+        )
+        kid = Animal.objects.get(pk=kid.pk)
+        kid.history.update_from_pedigree()
+        # BUG: Pedigree.index() returns 0 for a missing animal instead of
+        # raising, so the KeyError fallback never runs and F[0] = -1 is used
+        assert Animal.objects.get(pk=kid.pk).history.inbreeding_coefficient == -1.0
+
+    @pytest.mark.pinned_bug(
+        "close() on a pairing that has not begun yet says it is already closed"
+    )
+    def test_close_pairing_that_has_not_begun(self):
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() + dt_days(3)
+        )
+        # BUG: the error message is wrong; the pairing is not closed
+        with pytest.raises(ValueError, match="already closed"):
+            pairing.close(today() + dt_days(5), entered_by=self.user)
+
+    @pytest.mark.pinned_bug(
+        "deleting an animal with events fails: the Event post_delete signal "
+        "re-creates its life history during the cascade"
+    )
+    @pytest.mark.django_db(transaction=True)
+    def test_delete_animal_with_events(self):
+        n_animals = Animal.objects.count()
+        # BUG: should delete the animal, its events, and its life history
+        with pytest.raises(IntegrityError):
+            self.sire.delete()
+        assert Animal.objects.count() == n_animals

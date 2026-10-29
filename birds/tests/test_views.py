@@ -10,6 +10,7 @@ from operator import itemgetter
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.exceptions import FieldError
 from django.urls import reverse
 from django.utils.timezone import make_aware
 from pytest_django.asserts import assertRedirects, assertTemplateUsed
@@ -1647,3 +1648,188 @@ class TestBreedingCheckFormNewPairingView:
 # Views we don't test:
 # animal_genealogy - covered well by the model tests
 # reservation_entry - TODO
+
+
+class TestViewPinnedBugs:
+    """View behavior that looks wrong. Each test asserts what the code does now;
+    the BUG comment says what it probably should do."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit, client):
+        self.client = client
+        self.test_user1 = User.objects.create_user(
+            username="testuser1", password="1X<ISRUkw+tuK"
+        )
+        status = models.get_birth_event_type()
+        user = models.get_sentinel_user()
+        self.sire = Animal.objects.create_with_event(
+            species=Species.objects.get(pk=1),
+            status=status,
+            date=today() - dt_days(365),
+            entered_by=user,
+            location=Location.objects.get(pk=1),
+            sex=Animal.Sex.MALE,
+            band_color=Color.objects.get(pk=1),
+            band_number=1,
+        )
+        self.dam = Animal.objects.create_with_event(
+            species=Species.objects.get(pk=1),
+            status=status,
+            date=today() - dt_days(365),
+            entered_by=user,
+            location=Location.objects.get(pk=1),
+            sex=Animal.Sex.FEMALE,
+            band_color=Color.objects.get(pk=1),
+            band_number=2,
+        )
+
+    def login(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+
+    @pytest.mark.pinned_bug("events/<id>/change/ does not require login")
+    def test_edit_event_without_login(self):
+        event = self.sire.event_set.first()
+        response = self.client.post(
+            reverse("birds:event_entry", args=[event.id]),
+            {
+                "date": event.date,
+                "status": event.status.pk,
+                "location": event.location.pk,
+                "entered_by": self.test_user1.pk,
+                "description": "edited anonymously",
+            },
+        )
+        # BUG: should redirect to the login page and leave the event alone
+        assertRedirects(response, reverse("birds:animal", args=[self.sire.uuid]))
+        event.refresh_from_db()
+        assert event.description == "edited anonymously"
+
+    @pytest.mark.pinned_bug("event_entry crashes when the posted event form is invalid")
+    def test_invalid_event_form(self):
+        self.login()
+        # BUG: should re-render the form with errors
+        with pytest.raises(UnboundLocalError):
+            self.client.post(
+                reverse("birds:event_entry", args=[self.sire.uuid]),
+                {"date": "", "status": models.get_birth_event_type().pk},
+            )
+
+    @pytest.mark.pinned_bug("event_entry silently drops invalid measurements")
+    def test_invalid_measurement_is_dropped(self):
+        n_events = self.sire.event_set.count()
+        self.login()
+        response = self.client.post(
+            reverse("birds:event_entry", args=[self.sire.uuid]),
+            {
+                "date": today(),
+                "status": Status.objects.get(name=models.NOTE_EVENT_NAME).pk,
+                "entered_by": self.test_user1.pk,
+                "measurements-TOTAL_FORMS": 1,
+                "measurements-INITIAL_FORMS": 1,
+                "measurements-0-type": 1,
+                "measurements-0-value": "not a number",
+            },
+        )
+        # BUG: the event is saved but the measurement is discarded without an
+        # error shown to the user
+        assertRedirects(response, reverse("birds:animal", args=[self.sire.uuid]))
+        assert self.sire.event_set.count() == n_events + 1
+        assert self.sire.measurements().count() == 0
+
+    @pytest.mark.pinned_bug("PairingFilter active/description refer to missing fields")
+    @pytest.mark.parametrize("query", [{"active": "True"}, {"description": "x"}])
+    def test_pairing_list_broken_filters(self, query):
+        # BUG: Pairing has no `ended` or `description` field
+        with pytest.raises(FieldError):
+            self.client.get(reverse("birds:pairings"), query)
+
+    @pytest.mark.pinned_bug("AnimalFilter ignores the value of ?living=")
+    def test_animal_list_living_false(self):
+        Animal.objects.create_with_event(
+            species=Species.objects.get(pk=1),
+            status=models.get_unborn_creation_event_type(),
+            date=today(),
+            entered_by=self.test_user1,
+            location=Location.objects.get(pk=1),
+        )
+        response = self.client.get(reverse("birds:animals"), {"living": "False"})
+        # BUG: living=False still returns only the living birds (the egg is
+        # excluded)
+        assert Counter(response.context["animal_list"]) == Counter(
+            [self.sire, self.dam]
+        )
+
+    @pytest.mark.pinned_bug("SampleFilter ignores the value of ?available=")
+    def test_sample_list_available_false(self):
+        sample_type = SampleType.objects.get(pk=1)
+        _unstored = Sample.objects.create(
+            type=sample_type, animal=self.sire, collected_by=self.test_user1
+        )
+        stored = Sample.objects.create(
+            type=sample_type,
+            animal=self.sire,
+            location=SampleLocation.objects.get(pk=1),
+            collected_by=self.test_user1,
+        )
+        response = self.client.get(reverse("birds:samples"), {"available": "False"})
+        # BUG: available=False returns the stored sample, not the unstored one
+        assert Counter(response.context["sample_list"]) == Counter([stored])
+
+    @pytest.mark.pinned_bug(
+        "event color filter ignores abbreviations, unlike the animal filter (#99)"
+    )
+    def test_event_list_filter_by_band_abbrv(self):
+        response = self.client.get(reverse("birds:events"), {"color": "blue"})
+        assert len(response.context["event_list"]) == 2
+        response = self.client.get(reverse("birds:events"), {"color": "B"})
+        # BUG?: AnimalFilter matches "B"; EventFilter (and the sample and
+        # measurement filters) only match the full color name
+        assert len(response.context["event_list"]) == 0
+
+    @pytest.mark.pinned_bug("breeding report raises ValueError on bad date ranges")
+    @pytest.mark.parametrize(
+        "since_days,until_days,message",
+        [(11, 0, "more than 10 days"), (0, 2, "until must be after since")],
+    )
+    def test_breeding_report_bad_range(self, since_days, until_days, message):
+        query = {"since": today() - dt_days(since_days)}
+        query |= {"until": today() - dt_days(until_days)}
+        # BUG: an out-of-range query gives a 500; should be a 400 or a message
+        with pytest.raises(ValueError, match=message):
+            self.client.get(reverse("birds:breeding-summary"), query)
+
+    @pytest.mark.pinned_bug(
+        "breeding check crashes if an invalid POST has a different number of nests"
+    )
+    def test_breeding_check_invalid_post_with_extra_nest(self):
+        nest = Location.objects.filter(nest=True).first()
+        pairing = Pairing.objects.create_with_events(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(3),
+            purpose="testing",
+            entered_by=self.test_user1,
+            location=nest,
+        )
+        # one active pairing, but two forms submitted (e.g. a pairing was
+        # closed while the page was open), and the first form is invalid
+        data = {"nests-TOTAL_FORMS": 2, "nests-INITIAL_FORMS": 2}
+        for i, chicks in enumerate((5, 0)):
+            data |= {
+                f"nests-{i}-location": nest.pk,
+                f"nests-{i}-pairing": pairing.pk,
+                f"nests-{i}-eggs": 0,
+                f"nests-{i}-chicks": chicks,
+            }
+        self.login()
+        # BUG: zip(pairs, nest_formset, strict=True) fails while rendering
+        with pytest.raises(ValueError, match="zip"):
+            self.client.post(reverse("birds:breeding-check"), data)
+
+
+@pytest.mark.pinned_bug("pairing lists crash when there are no animals")
+@pytest.mark.parametrize("url_name", ["birds:pairings", "birds:pairings_active"])
+def test_pairing_list_with_empty_colony(starter_kit, client, url_name):
+    # BUG: Pedigree.from_animals([]) raises; should render an empty list
+    with pytest.raises(TypeError):
+        client.get(reverse(url_name))

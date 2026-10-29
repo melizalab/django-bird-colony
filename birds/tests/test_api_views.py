@@ -238,3 +238,40 @@ class TestApiView:
         for bird in response.data:
             assert bird["inbreeding"] == 0.0
         # needs more testing - should be in creation order, with correct relationships
+
+
+class TestApiPinnedBugs:
+    """API behavior that looks wrong. Each test asserts what the code does now;
+    the BUG comment says what it probably should do."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, starter_kit):
+        self.client = APIClient()
+        User.objects.create_user(username="testuser1", password="testpass")
+        self.bird = Animal.objects.create_with_event(
+            species=Species.objects.get(pk=1),
+            status=models.get_birth_event_type(),
+            date=datetime.date.today() - datetime.timedelta(days=5),
+            entered_by=models.get_sentinel_user(),
+            location=Location.objects.get(pk=2),
+            sex=Animal.Sex.MALE,
+        )
+        self.event = self.bird.event_set.first()
+
+    @pytest.mark.pinned_bug("event_detail raises DoesNotExist for an unknown id")
+    def test_event_detail_unknown_id(self):
+        # BUG: should be a 404 (uses Event.objects.get, not get_object_or_404)
+        with pytest.raises(models.Event.DoesNotExist):
+            self.client.get(reverse("birds:event_api", args=[self.event.pk + 1000]))
+
+    @pytest.mark.pinned_bug("PATCH to an event without `measurements` raises KeyError")
+    def test_patch_event_without_measurements(self):
+        self.client.login(username="testuser1", password="testpass")
+        # BUG: EventSerializer.update pops "measurements" unconditionally, so a
+        # partial update of other fields fails; should return 200
+        with pytest.raises(KeyError, match="measurements"):
+            self.client.patch(
+                reverse("birds:event_api", args=[self.event.pk]),
+                {"description": "updated"},
+                format="json",
+            )
