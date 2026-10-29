@@ -87,6 +87,18 @@ class TestAnimalModel:
         bird = Animal(species=species, band_number=band_number, band_color=color)
         assert bird.name == f"{species.code}_{color.name}_{band_number}"
 
+    def test_name_of_bird_with_band_zero(self):
+        species = Species.objects.get(pk=1)
+        color = Color.objects.get(pk=1)
+        assert Animal(species=species, band_number=0).name == f"{species.code}_0"
+        bird = Animal(species=species, band_number=0, band_color=color)
+        assert bird.name == f"{species.code}_{color.name}_0"
+
+    def test_name_of_unbanded_bird(self):
+        species = Species.objects.get(pk=1)
+        bird = Animal(species=species)
+        assert bird.name == f"{species.code}_{bird.short_uuid()}"
+
     def test_status_of_bird_without_events(self):
         species = Species.objects.get(pk=1)
         bird = Animal.objects.create(species=species)

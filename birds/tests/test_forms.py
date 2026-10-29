@@ -157,6 +157,19 @@ class TestNewBandForm:
         )
         assert not form.is_valid()
 
+    def test_rejects_band_number_below_one(self):
+        _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
+        form = NewBandForm(
+            {
+                "banding_date": today(),
+                "band_number": 0,
+                "sex": "M",
+                "user": models.get_sentinel_user(),
+            }
+        )
+        assert not form.is_valid()
+        assert "band_number" in form.errors
+
     def test_with_all_fields(self):
         _ = Status.objects.get_or_create(name=models.BANDED_EVENT_NAME)
         user = models.get_sentinel_user()
@@ -396,6 +409,22 @@ class TestNewAnimalForm:
             }
         )
         assert not form.is_valid()
+
+    def test_rejects_band_number_below_one(self):
+        form = NewAnimalForm(
+            {
+                "acq_status": Status.objects.get(name="transferred in"),
+                "acq_date": today(),
+                "banding_date": today(),
+                "sex": "M",
+                "species": self.species,
+                "band_number": 0,
+                "location": self.location,
+                "user": self.user,
+            }
+        )
+        assert not form.is_valid()
+        assert "band_number" in form.errors
 
 
 class TestNewPairingForm:
@@ -778,6 +807,14 @@ class TestBreedingCheckForm:
         )
         assert formset.is_valid()
 
+    @pytest.mark.parametrize("field", ["eggs", "chicks"])
+    def test_rejects_negative_count(self, field):
+        data = {"pairing": self.pairing, "location": self.nest, "eggs": 0}
+        data |= {"chicks": 0, field: -1}
+        form = BreedingCheckForm(data)
+        assert not form.is_valid()
+        assert field in form.errors
+
 
 class TestBreedingCheckNewPairingForm:
     @pytest.fixture(autouse=True)
@@ -964,53 +1001,6 @@ class TestFormPinnedBugs:
         )
         # BUG: an open-ended pairing from 60 days ago overlaps the closed one
         assert form.is_valid()
-
-    @pytest.mark.pinned_bug("NewAnimalForm.clean() raises KeyError on an invalid band")
-    def test_new_animal_with_invalid_band_number(self):
-        form = NewAnimalForm(
-            {
-                "acq_status": Status.objects.get(name="transferred in").pk,
-                "acq_date": today(),
-                "banding_date": today(),
-                "sex": "M",
-                "species": self.species.pk,
-                "band_number": 0,
-                "location": self.location.pk,
-                "user": self.user.pk,
-            }
-        )
-        # BUG: should be invalid with a field error (min_value=1), not raise
-        with pytest.raises(KeyError, match="band_number"):
-            form.is_valid()
-
-    @pytest.mark.pinned_bug("NewBandForm.clean() raises KeyError on an invalid band")
-    def test_new_band_with_invalid_band_number(self):
-        form = NewBandForm(
-            {
-                "banding_date": today(),
-                "band_number": 0,
-                "sex": "M",
-                "user": self.user.pk,
-            }
-        )
-        # BUG: should be invalid with a field error (min_value=1), not raise
-        with pytest.raises(KeyError, match="band_number"):
-            form.is_valid()
-
-    @pytest.mark.pinned_bug(
-        "BreedingCheckForm.clean() raises KeyError on a negative count"
-    )
-    @pytest.mark.parametrize("field", ["eggs", "chicks"])
-    def test_breeding_check_with_negative_count(self, field):
-        pairing = Pairing.objects.create(
-            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
-        )
-        data = {"pairing": pairing.pk, "location": self.location.pk, "eggs": 0}
-        data |= {"chicks": 0, field: -1}
-        form = BreedingCheckForm(data)
-        # BUG: should be invalid with a field error (min_value=0), not raise
-        with pytest.raises(KeyError, match=field):
-            form.is_valid()
 
     @pytest.mark.pinned_bug(
         "TagChangeForm's initial date is a bound method, not a date"

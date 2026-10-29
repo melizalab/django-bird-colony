@@ -167,9 +167,11 @@ class BreedingCheckForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        # there is an infrequent but difficult to reproduce condition where the
-        # parent class has an error validating the "pairing" field. It's a logic
-        # error so we want to raise an exception in the following line:
+        # skip the form-level checks until the field errors are fixed. This
+        # includes an infrequent but difficult to reproduce condition where the
+        # parent class has an error validating the "pairing" field.
+        if self.errors:
+            return data
         pairing = data["pairing"]
         initial_chicks = pairing.eggs().alive()
         initial_eggs = pairing.eggs().unhatched().existing().order_by("created_at")
@@ -237,6 +239,9 @@ class NewBandForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        # skip the form-level checks until the field errors are fixed
+        if self.errors:
+            return data
         data["band_status"] = get_status_or_error(models.BANDED_EVENT_NAME)
         if Animal.objects.filter(
             band_color=data.get("band_color"), band_number=data["band_number"]
@@ -352,6 +357,9 @@ class NewAnimalForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        # skip the form-level checks until the field errors are fixed
+        if self.errors:
+            return data
         _status = get_status_or_error(models.BANDED_EVENT_NAME)
         if "acq_status" in data and data["acq_status"].name == models.BIRTH_EVENT_NAME:
             dam = data.get("dam")

@@ -214,6 +214,15 @@ class TestAnimalView(BaseColonyTest):
             html=True,
         )
 
+    @pytest.mark.parametrize("band_number", [None, 0])
+    def test_detail_view_offers_banding_only_if_unbanded(self, band_number):
+        child = self.sire.children.hatched().first()
+        child.band_number = band_number
+        child.save()
+        response = self.client.get(reverse("birds:animal", args=[child.uuid]))
+        band_link = reverse("birds:new_band", args=[child.uuid])
+        assert (band_link in response.content.decode()) == (band_number is None)
+
 
 class TestEventView(BaseColonyTest):
     def test_event_view_url_exists_at_desired_location(self):

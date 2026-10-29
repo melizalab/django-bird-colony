@@ -694,7 +694,7 @@ class Animal(models.Model):
         return str(self.uuid).split("-")[0]
 
     def band(self) -> str:
-        if self.band_number:
+        if self.band_number is not None:
             if self.band_color:
                 return f"{self.band_color}_{self.band_number:d}"
             else:

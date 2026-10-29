@@ -45,7 +45,7 @@
 <a href="{% url 'birds:set_sex' animal.uuid %}">update sex</a><br/>
 {% endif %}
 <a href="{% url 'birds:update_tags' animal.uuid %}">update tags (reservations)</a><br/>
-{% if not animal.band_number %}
+{% if animal.band_number is None %}
 <a href="{% url 'birds:new_band' animal.uuid %}">band bird</a><br/>
 {% endif %}
 <a href="{% url 'admin:birds_animal_change' animal.uuid %}">edit bird (advanced users only)</a><br/>

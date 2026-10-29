@@ -44,6 +44,12 @@ Fixed
   isn't after the start is reported before anything is saved.
 * The new pairing form shows an error for a missing or invalid start date
   instead of failing with a server error.
+* The new animal, new band, and nest check forms show an error for an invalid
+  band number or egg or chick count instead of failing with a server error.
+  The checks that need these values are skipped until the error is fixed.
+* An animal with band number 0 (which can be entered in the admin) is named by
+  its band, and its page no longer offers to band it. Band number 0 was
+  treated as no band.
 
 0.15.0
 -------------------
