@@ -618,6 +618,71 @@ class TestNewPairingForm:
         )
         assert form.is_valid()
 
+    def new_pairing_form(self, sire, dam, began_on):
+        return NewPairingForm(
+            {"sire": sire, "dam": dam, "entered_by": self.user, "began_on": began_on}
+        )
+
+    def test_rejects_pairing_starting_when_previous_ended(self):
+        ended_on = today() - dt_days(1)
+        Pairing.objects.create(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(30),
+            ended_on=ended_on,
+        )
+        form = self.new_pairing_form(self.sire, self.dam, ended_on)
+        assert not form.is_valid()
+        assert "overlaps with an existing pairing for sire" in str(
+            form.non_field_errors()
+        )
+
+    def test_accepts_pairing_starting_after_previous_ended(self):
+        ended_on = today() - dt_days(2)
+        Pairing.objects.create(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(30),
+            ended_on=ended_on,
+        )
+        form = self.new_pairing_form(self.sire, self.dam, ended_on + dt_days(1))
+        assert form.is_valid()
+
+    def test_rejects_backdated_pairing_overlapping_later_one(self):
+        Pairing.objects.create(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=today() - dt_days(30),
+            ended_on=today() - dt_days(1),
+        )
+        form = self.new_pairing_form(self.sire, self.dam, today() - dt_days(60))
+        assert not form.is_valid()
+        assert "overlaps with an existing pairing for sire" in str(
+            form.non_field_errors()
+        )
+
+    def test_rejects_backdated_pairing_overlapping_later_one_for_dam(self):
+        other_sire = Animal.objects.create_with_event(
+            species=self.species,
+            status=self.status,
+            date=today() - dt_days(365),
+            entered_by=self.user,
+            location=self.location,
+            sex=Animal.Sex.MALE,
+            band_number=2,
+        )
+        Pairing.objects.create(
+            sire=other_sire,
+            dam=self.dam,
+            began_on=today() - dt_days(30),
+            ended_on=today() - dt_days(1),
+        )
+        form = self.new_pairing_form(self.sire, self.dam, today() - dt_days(60))
+        assert not form.is_valid()
+        assert "overlaps with an existing pairing for dam" in str(
+            form.non_field_errors()
+        )
+
 
 @pytest.mark.django_db
 class TestEndPairingForm:
@@ -939,81 +1004,3 @@ class TestParentChoicesDate:
 
     def test_new_animal_form_choices_follow_the_date(self):
         self.check_choices("NewAnimalForm")
-
-
-class TestFormPinnedBugs:
-    """Form behavior that looks wrong. Each test asserts what the code does now;
-    the BUG comment says what it probably should do."""
-
-    @pytest.fixture(autouse=True)
-    def setup_data(self, starter_kit):
-        status = models.get_birth_event_type()
-        self.user = models.get_sentinel_user()
-        self.location = Location.objects.get(pk=2)
-        self.species = Species.objects.get(pk=1)
-        self.sire = Animal.objects.create_with_event(
-            species=self.species,
-            status=status,
-            date=today() - dt_days(365),
-            entered_by=self.user,
-            location=self.location,
-            sex=Animal.Sex.MALE,
-            band_number=1,
-        )
-        self.dam = Animal.objects.create_with_event(
-            species=self.species,
-            status=status,
-            date=today() - dt_days(365),
-            entered_by=self.user,
-            location=self.location,
-            sex=Animal.Sex.FEMALE,
-            band_number=2,
-        )
-
-    def closed_pairing(self, began_on, ended_on):
-        pairing = Pairing.objects.create_with_events(
-            sire=self.sire,
-            dam=self.dam,
-            began_on=began_on,
-            purpose="testing",
-            entered_by=self.user,
-            location=self.location,
-        )
-        pairing.close(ended_on, entered_by=self.user)
-        return pairing
-
-    @pytest.mark.pinned_bug(
-        "NewPairingForm treats ended_on as inclusive, unlike Pairing.active()"
-    )
-    def test_new_pairing_on_day_previous_pairing_ended(self):
-        ended_on = today() - dt_days(1)
-        pairing = self.closed_pairing(today() - dt_days(30), ended_on)
-        assert not pairing.active(on_date=ended_on)
-        form = NewPairingForm(
-            {
-                "sire": self.sire.pk,
-                "dam": self.dam.pk,
-                "entered_by": self.user.pk,
-                "began_on": ended_on,
-            }
-        )
-        # BUG: the old pairing is not active on ended_on, so a new pairing
-        # starting that day should be allowed
-        assert not form.is_valid()
-        assert "overlaps" in str(form.non_field_errors())
-
-    @pytest.mark.pinned_bug(
-        "NewPairingForm misses an open-ended pairing starting before an old one"
-    )
-    def test_new_pairing_backdated_before_previous_pairing(self):
-        self.closed_pairing(today() - dt_days(30), today() - dt_days(1))
-        form = NewPairingForm(
-            {
-                "sire": self.sire.pk,
-                "dam": self.dam.pk,
-                "entered_by": self.user.pk,
-                "began_on": today() - dt_days(60),
-            }
-        )
-        # BUG: an open-ended pairing from 60 days ago overlaps the closed one
-        assert form.is_valid()

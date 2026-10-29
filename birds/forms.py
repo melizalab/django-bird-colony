@@ -102,9 +102,9 @@ class NewPairingForm(forms.Form):
         if sire.pairings().filter(ended_on__isnull=True).count():
             raise forms.ValidationError(_("Sire is already in an active pairing"))
         if began_on is not None:
-            sire_overlaps = sire.pairings().filter(
-                began_on__lte=began_on, ended_on__gte=began_on
-            )
+            # the new pairing is open, so it overlaps any pairing that ends on
+            # or after its start
+            sire_overlaps = sire.pairings().filter(ended_on__gte=began_on)
             if sire_overlaps.count() > 0:
                 raise forms.ValidationError(
                     _(
@@ -125,9 +125,9 @@ class NewPairingForm(forms.Form):
         if dam.pairings().filter(ended_on__isnull=True).count():
             raise forms.ValidationError(_("Dam is in an active pairing"))
         if began_on is not None:
-            dam_overlaps = dam.pairings().filter(
-                began_on__lte=began_on, ended_on__gte=began_on
-            )
+            # the new pairing is open, so it overlaps any pairing that ends on
+            # or after its start
+            dam_overlaps = dam.pairings().filter(ended_on__gte=began_on)
             if dam_overlaps.count() > 0:
                 raise forms.ValidationError(
                     _(

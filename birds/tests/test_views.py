@@ -1191,6 +1191,26 @@ class TestPairingFormView(BasePairingTest):
         assert "began_on" in response.context["form"].errors
         assert not Pairing.objects.active().exists()
 
+    def test_cannot_create_pairing_overlapping_later_one(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        location = Location.objects.filter(nest=True).first()
+        response = self.client.post(
+            reverse("birds:new_pairing"),
+            {
+                "sire": self.sire.pk,
+                "dam": self.dam.pk,
+                "began_on": self.pairing.began_on - dt_days(10),
+                "entered_by": self.test_user1.pk,
+                "location": location.pk,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/pairing_entry.html")
+        assert "overlaps with an existing pairing" in str(
+            response.context["form"].non_field_errors()
+        )
+        assert not Pairing.objects.active().exists()
+
     def test_close_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
         new_pairing = Pairing.objects.create_with_events(

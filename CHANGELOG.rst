@@ -52,6 +52,10 @@ Fixed
   treated as no band.
 * The tag form's date defaults to today in the colony's time zone. In the
   evening it showed the next day, because it used the date in UTC.
+* The new pairing form rejects a start date before one of the sire's or dam's
+  previous pairings ended. Previously, it only checked whether the start
+  date fell within a previous pairing, so a backdated pairing that overlapped
+  a later one was accepted.
 
 0.15.0
 -------------------
