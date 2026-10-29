@@ -6,6 +6,16 @@ Releases are listed newest first. Dates come from the release tag, or from the
 version-bump commit for releases that were never tagged (most releases before
 0.13). Numbers like #57 refer to issues on GitHub.
 
+0.15.1
+-------------------
+
+Fixed
+~~~~~
+
+* Animals with events can be deleted again, including from the admin. The
+  delete failed with an integrity error because deleting the animal's events
+  re-created its cached life history.
+
 0.15.0
 -------------------
 

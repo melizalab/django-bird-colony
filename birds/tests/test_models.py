@@ -584,6 +584,59 @@ class TestAnimalModel:
         assert bird.band_color == color
         assert bird.plumage == plumage
 
+    def make_bird_with_events(self):
+        user = models.get_sentinel_user()
+        bird = Animal.objects.create_with_event(
+            Species.objects.get(pk=1),
+            date=today() - dt_days(5),
+            status=models.get_birth_event_type(),
+            entered_by=user,
+            location=Location.objects.get(pk=1),
+        )
+        Event.objects.create(
+            animal=bird,
+            status=Status.objects.get(name="moved"),
+            date=today(),
+            entered_by=user,
+            location=Location.objects.get(pk=2),
+        )
+        return bird
+
+    def assert_deleted(self, bird):
+        assert not Animal.objects.filter(pk=bird.pk).exists()
+        assert not Event.objects.filter(animal_id=bird.pk).exists()
+        assert not AnimalLifeHistory.objects.filter(animal_id=bird.pk).exists()
+
+    # these tests must commit, because the foreign key checks that caught the
+    # re-created life history are deferred until the end of the transaction
+    @pytest.mark.django_db(transaction=True)
+    def test_delete_animal_with_events(self):
+        bird = self.make_bird_with_events()
+        bird.delete()
+        self.assert_deleted(bird)
+
+    @pytest.mark.django_db(transaction=True)
+    def test_delete_animals_with_events_by_queryset(self):
+        # the admin's bulk delete action deletes a queryset
+        birds = [self.make_bird_with_events() for _ in range(2)]
+        Animal.objects.filter(pk__in=[bird.pk for bird in birds]).delete()
+        for bird in birds:
+            self.assert_deleted(bird)
+
+    def test_deleting_event_updates_life_history(self):
+        bird = self.make_bird_with_events()
+        death = Event.objects.create(
+            animal=bird,
+            status=models.get_death_event_type(),
+            date=today(),
+            entered_by=models.get_sentinel_user(),
+        )
+        assert not Animal.objects.get(pk=bird.pk).history.is_alive()
+        death.delete()
+        lh = Animal.objects.get(pk=bird.pk).history
+        assert lh.died_on is None
+        assert lh.is_alive()
+
 
 @pytest.mark.usefixtures("starter_kit")
 class TestParentModel:
@@ -1986,15 +2039,3 @@ class TestModelPinnedBugs:
         # BUG: the error message is wrong; the pairing is not closed
         with pytest.raises(ValueError, match="already closed"):
             pairing.close(today() + dt_days(5), entered_by=self.user)
-
-    @pytest.mark.pinned_bug(
-        "deleting an animal with events fails: the Event post_delete signal "
-        "re-creates its life history during the cascade"
-    )
-    @pytest.mark.django_db(transaction=True)
-    def test_delete_animal_with_events(self):
-        n_animals = Animal.objects.count()
-        # BUG: should delete the animal, its events, and its life history
-        with pytest.raises(IntegrityError):
-            self.sire.delete()
-        assert Animal.objects.count() == n_animals
