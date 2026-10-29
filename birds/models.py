@@ -741,21 +741,34 @@ class Animal(models.Model):
     def acquisition_event(self) -> Optional["Event"]:
         """Returns event when bird was acquired, or None
 
-        Acqusition does not include eggs being laid. If there are multiple acquisition
-        events, returns the most recent one.
+        Acquisition does not include eggs being laid. An animal should only have
+        one acquisition event; if there are more (by mistake), returns the
+        earliest, which matches life_history.acquired_on.
 
         """
-        return self.event_set.filter(
-            status__adds__in=(Status.AdditionType.BIRTH, Status.AdditionType.TRANSFER)
-        ).last()
+        return (
+            self.event_set.filter(
+                status__adds__in=(
+                    Status.AdditionType.BIRTH,
+                    Status.AdditionType.TRANSFER,
+                )
+            )
+            .order_by("date", "created_at")
+            .first()
+        )
 
     def removal_event(self) -> Optional["Event"]:
         """Returns event when bird was removed/died/etc, or None
 
-        If there are multiple removal events, returns the first one.
+        An animal should only have one removal event; if there are more (by
+        mistake), returns the latest, which matches life_history.died_on.
 
         """
-        return self.event_set.filter(status__removes__isnull=False).first()
+        return (
+            self.event_set.filter(status__removes__isnull=False)
+            .order_by("-date", "-created_at")
+            .first()
+        )
 
     def last_location(self, on_date: datetime.date) -> Optional["Location"]:
         """Returns the Location recorded in the most recent event before `on_date`

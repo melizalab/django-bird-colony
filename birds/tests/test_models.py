@@ -8,6 +8,7 @@ from collections import Counter
 import pytest
 from django.core.exceptions import ValidationError
 from django.db.utils import IntegrityError
+from django.utils.timezone import make_aware
 
 from birds import models
 from birds.models import (
@@ -583,6 +584,71 @@ class TestAnimalModel:
         assert bird.band_number == 100
         assert bird.band_color == color
         assert bird.plumage == plumage
+
+    # Animals should only have one acquisition and one removal event; these
+    # tests check which one is returned when there are more by mistake.
+    def add_events(self, bird, *events):
+        """Add (status_name, days_ago, created_at) events; return them in order"""
+        user = models.get_sentinel_user()
+        out = []
+        for status_name, days_ago, created_at in events:
+            event = Event.objects.create(
+                animal=bird,
+                status=Status.objects.get(name=status_name),
+                date=today() - dt_days(days_ago),
+                entered_by=user,
+            )
+            # set explicitly so the same-day tests don't depend on timing
+            Event.objects.filter(pk=event.pk).update(created_at=created_at)
+            out.append(event)
+        return out
+
+    def test_acquisition_event_is_earliest(self):
+        bird = Animal.objects.create(species=Species.objects.get(pk=1))
+        t = make_aware(datetime.datetime(2024, 1, 1))
+        earliest, _later = self.add_events(
+            bird,
+            ("transferred in", 20, t),
+            ("transferred in", 5, t + datetime.timedelta(hours=1)),
+        )
+        assert bird.acquisition_event() == earliest
+        bird = Animal.objects.get(pk=bird.pk)
+        assert bird.acquisition_event().date == bird.history.acquired_on
+
+    def test_acquisition_event_on_same_day_is_first_entered(self):
+        bird = Animal.objects.create(species=Species.objects.get(pk=1))
+        t = make_aware(datetime.datetime(2024, 1, 1))
+        # create the later-entered event first, so creation order can't decide
+        _second, first = self.add_events(
+            bird,
+            ("transferred in", 5, t + datetime.timedelta(hours=1)),
+            ("hatched", 5, t),
+        )
+        assert bird.acquisition_event() == first
+
+    def test_removal_event_is_latest(self):
+        bird = Animal.objects.create(species=Species.objects.get(pk=1))
+        t = make_aware(datetime.datetime(2024, 1, 1))
+        _acquired, _earlier, latest = self.add_events(
+            bird,
+            ("transferred in", 20, t),
+            ("transferred out", 3, t + datetime.timedelta(hours=1)),
+            ("died", 1, t + datetime.timedelta(hours=2)),
+        )
+        assert bird.removal_event() == latest
+        bird = Animal.objects.get(pk=bird.pk)
+        assert bird.removal_event().date == bird.history.died_on
+
+    def test_removal_event_on_same_day_is_last_entered(self):
+        bird = Animal.objects.create(species=Species.objects.get(pk=1))
+        t = make_aware(datetime.datetime(2024, 1, 1))
+        # create the later-entered event first, so creation order can't decide
+        last, _first = self.add_events(
+            bird,
+            ("died", 1, t + datetime.timedelta(hours=1)),
+            ("transferred out", 1, t),
+        )
+        assert bird.removal_event() == last
 
     def make_bird_with_events(self):
         user = models.get_sentinel_user()
@@ -1982,41 +2048,6 @@ class TestModelPinnedBugs:
             location=self.aviary,
             sex=Animal.Sex.FEMALE,
         )
-
-    @pytest.mark.pinned_bug(
-        "acquisition_event() returns the earliest acquisition; docstring says most recent"
-    )
-    def test_acquisition_event_returns_earliest(self):
-        bird = Animal.objects.create(species=self.sire.species)
-        status = Status.objects.get(name="transferred in")
-        earliest = Event.objects.create(
-            animal=bird, status=status, date=today() - dt_days(20), entered_by=self.user
-        )
-        _latest = Event.objects.create(
-            animal=bird, status=status, date=today() - dt_days(5), entered_by=self.user
-        )
-        # BUG: docstring says the most recent acquisition event is returned
-        assert bird.acquisition_event() == earliest
-
-    @pytest.mark.pinned_bug(
-        "removal_event() returns the latest removal; docstring says the first one"
-    )
-    def test_removal_event_returns_latest(self):
-        bird = Animal.objects.create(species=self.sire.species)
-        _first = Event.objects.create(
-            animal=bird,
-            status=Status.objects.get(name="transferred out"),
-            date=today() - dt_days(3),
-            entered_by=self.user,
-        )
-        latest = Event.objects.create(
-            animal=bird,
-            status=Status.objects.get(name="died"),
-            date=today() - dt_days(1),
-            entered_by=self.user,
-        )
-        # BUG: docstring says the first removal event is returned
-        assert bird.removal_event() == latest
 
     @pytest.mark.pinned_bug(
         "last_location(on_date) for a closed pairing includes events after it ended"
