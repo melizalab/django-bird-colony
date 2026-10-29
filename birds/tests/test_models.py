@@ -1530,6 +1530,43 @@ class TestPairingModel:
         assert annotated_pairing.n_hatched == 1  # progeny have to have hatched
         assert annotated_pairing.n_living == 1  # progeny have to have hatched
 
+    def test_pairing_progeny_stats_exclude_other_dams(self):
+        user = models.get_sentinel_user()
+        other_dam = Animal.objects.create(
+            species=self.sire.species, sex=Animal.Sex.FEMALE
+        )
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=other_dam, began_on=today() - dt_days(30)
+        )
+        # the pairing's own progeny: an egg that has hatched
+        chick = pairing.create_egg(today() - dt_days(15), entered_by=user)
+        Event.objects.create(
+            animal=chick,
+            status=models.get_birth_event_type(),
+            date=today() - dt_days(1),
+            entered_by=user,
+        )
+        # the sire's progeny with a different dam during the same dates: an
+        # older chick and an egg
+        for status, days_ago in (
+            (models.get_birth_event_type(), 20),
+            (models.get_unborn_creation_event_type(), 2),
+        ):
+            Animal.objects.create_from_parents(
+                sire=self.sire,
+                dam=self.dam,
+                date=today() - dt_days(days_ago),
+                status=status,
+                entered_by=user,
+                location=None,
+            )
+        assert Counter(pairing.eggs()) == Counter([chick])
+        annotated_pairing = Pairing.objects.with_progeny_stats().get(pk=pairing.pk)
+        assert annotated_pairing.n_eggs == 1
+        assert annotated_pairing.n_hatched == 1
+        assert annotated_pairing.n_living == 1
+        assert pairing.oldest_living_progeny_age() == dt_days(1)
+
     def test_animal_birth_pairing(self):
         pairing = Pairing.objects.create(
             sire=self.sire,
@@ -2102,35 +2139,6 @@ class TestModelPinnedBugs:
         # is exclusive, which would make eggs() the one that is wrong
         assert egg in pairing.eggs()
         assert egg.birth_pairing() is None
-
-    @pytest.mark.pinned_bug(
-        "with_progeny_stats counts the sire's eggs with any dam, unlike eggs()"
-    )
-    def test_progeny_stats_count_eggs_from_other_dam(self):
-        other_dam = Animal.objects.create_with_event(
-            self.sire.species,
-            date=today() - dt_days(365),
-            status=models.get_birth_event_type(),
-            entered_by=self.user,
-            location=self.aviary,
-            sex=Animal.Sex.FEMALE,
-        )
-        pairing = Pairing.objects.create(
-            sire=self.sire, dam=other_dam, began_on=today() - dt_days(10)
-        )
-        # an egg from the sire and a different dam, laid during the pairing
-        Animal.objects.create_from_parents(
-            sire=self.sire,
-            dam=self.dam,
-            date=today() - dt_days(2),
-            status=models.get_unborn_creation_event_type(),
-            entered_by=self.user,
-            location=self.nest,
-        )
-        assert pairing.eggs().count() == 0
-        annotated = Pairing.objects.with_progeny_stats().get(pk=pairing.pk)
-        # BUG: should be 0 to match pairing.eggs()
-        assert annotated.n_eggs == 1
 
     @pytest.mark.pinned_bug(
         "close() on a pairing that has not begun yet says it is already closed"

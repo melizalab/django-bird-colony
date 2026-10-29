@@ -18,6 +18,11 @@ Fixed
 * Recomputing the inbreeding coefficient of a dead animal with no hatched
   children no longer stores -1. The animal is not in the pedigree used for
   the calculation, so its existing value is kept.
+* The egg, hatched, and living counts and the oldest progeny age shown for a
+  pairing only include offspring of that pairing's sire and dam. Offspring of
+  the sire with another dam were counted if their dates fell within the pairing.
+  This never happens in practice, but it brings the query in line with how other
+  pairing-related queries work.
 
 0.15.0
 -------------------

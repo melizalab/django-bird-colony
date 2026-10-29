@@ -1375,21 +1375,27 @@ class PairingQuerySet(models.QuerySet):
         qq_laid_after_began = Q(
             sire__children__life_history__laid_on__gte=F("began_on")
         )
+        # only count children of this sire with this dam
+        qq_with_dam = Q(sire__children__parents=F("dam"))
 
         return self.annotate(
             n_eggs=Count(
                 "sire__children",
-                filter=qq_laid_after_began & qq_laid_before_ended,
+                filter=qq_with_dam & qq_laid_after_began & qq_laid_before_ended,
+                distinct=True,
             ),
             n_hatched=Count(
                 "sire__children",
-                filter=qq_after_began & qq_before_ended,
+                filter=qq_with_dam & qq_after_began & qq_before_ended,
+                distinct=True,
             ),
             n_living=Count(
                 "sire__children",
-                filter=qq_after_began
+                filter=qq_with_dam
+                & qq_after_began
                 & qq_before_ended
                 & Q(sire__children__life_history__died_on__isnull=True),
+                distinct=True,
             ),
         )
 
@@ -1475,7 +1481,7 @@ class Pairing(models.Model):
         if self.ended_on is not None:
             date_query &= Q(life_history__born_on__lte=self.ended_on)
 
-        qs = self.sire.children.alive().filter(date_query)
+        qs = self.sire.children.alive().filter(parents=self.dam).filter(date_query)
         oldest = qs.aggregate(born_on=Min("life_history__born_on"))["born_on"]
         return None if oldest is None else timezone.localdate() - oldest
 
