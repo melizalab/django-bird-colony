@@ -172,6 +172,9 @@ class TestTabulatePairs:
         dates, data = tools.tabulate_pairs(since, until, only_active=True)
         assert len(data) == 0
 
+    @pytest.mark.review(
+        "never passes only_active=True; duplicates test_pair_created_today"
+    )
     def test_pair_created_today_only_active(self):
         until = datetime.date.today()
         since = until - datetime.timedelta(days=3)
@@ -184,6 +187,7 @@ class TestTabulatePairs:
             entered_by=models.get_sentinel_user(),
             location=self.nest,
         )
+        # REVIEW: only_active=True is missing from this call
         dates, data = tools.tabulate_pairs(since, until)
         assert len(dates) == 4
         assert dates[0] == since

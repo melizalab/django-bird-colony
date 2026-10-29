@@ -1049,6 +1049,9 @@ class TestPairingModel:
                 ended_on=today() - dt_days(5),
             )
 
+    @pytest.mark.review(
+        "the second 'active after it began' check queries began_on, not ended_on"
+    )
     def test_pairing_active_on_date(self):
         # the date logic for whether a pair is active is a little different from
         # some of the other statuses.
@@ -1072,6 +1075,7 @@ class TestPairingModel:
         assert pairing.active(
             on_date=pairing_ended_on
         ), "unclosed pairing is active after it began"
+        # REVIEW: on_date should probably be pairing_ended_on (copy of the check above)
         assert pairing in Pairing.objects.active(
             on_date=pairing_began_on
         ), "unclosed pairing is active after it began"
@@ -1703,6 +1707,7 @@ class TestMeasurementModel:
             measurements
         )
 
+    @pytest.mark.review("assert measures.count(), 2 does not check the count is 2")
     def test_event_measures(self):
         species = Species.objects.get(pk=1)
         bird = Animal.objects.create(species=species)
@@ -1716,6 +1721,7 @@ class TestMeasurementModel:
             animal=bird, status=status, date=today() - dt_days(10), entered_by=user
         )
         measures = event.measures()
+        # REVIEW: 2 is the assertion message, so this only checks count() != 0
         assert measures.count(), 2
         assert all(measure.measurement_value is None for measure in measures)
 
@@ -1793,6 +1799,7 @@ class TestStatusModel:
             )
 
 
+@pytest.mark.review("class contains no tests")
 @pytest.mark.usefixtures("starter_kit")
 class TestAnimalLifeHistoryModel:
     """Test the pedigree-related life history caching - event related stuff is under AnimalModelTests"""
