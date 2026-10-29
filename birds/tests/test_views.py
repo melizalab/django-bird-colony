@@ -12,8 +12,9 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldError
 from django.urls import reverse
+from django.utils.formats import date_format
 from django.utils.timezone import make_aware
-from pytest_django.asserts import assertRedirects, assertTemplateUsed
+from pytest_django.asserts import assertContains, assertRedirects, assertTemplateUsed
 
 from birds import models
 from birds.models import (
@@ -200,6 +201,18 @@ class TestAnimalView(BaseColonyTest):
         assert len(response.context["event_list"]) == 1
         assert len(response.context["pairing_list"]) == 0
         assert len(response.context["animal_measurements"]) == 0
+
+    def test_child_detail_view_links_birth_pairing(self):
+        # the children that hatched were born during the old (closed) pairing
+        child = self.sire.children.hatched().first()
+        old_pairing = Pairing.objects.get(sire=self.sire, ended_on__isnull=False)
+        response = self.client.get(reverse("birds:animal", args=[child.uuid]))
+        assertContains(
+            response,
+            f'<a href="{reverse("birds:pairing", args=[old_pairing.pk])}">'
+            f"{date_format(old_pairing.began_on)} - {date_format(old_pairing.ended_on)}</a>",
+            html=True,
+        )
 
 
 class TestEventView(BaseColonyTest):

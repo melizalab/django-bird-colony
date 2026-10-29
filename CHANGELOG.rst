@@ -28,6 +28,9 @@ Fixed
   moved when the pairing was closed, or a later location such as the nest of a
   new pairing. ``Pairing.last_location()`` no longer counts events on or after
   the day a pairing ended.
+* An animal's birth pairing includes eggs laid on the first or last day of
+  the pairing, matching the pairing's list of eggs. Previously those eggs had
+  no birth pairing. Eggs are not laid on these days in practice.
 
 0.15.0
 -------------------

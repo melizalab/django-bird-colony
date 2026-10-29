@@ -1577,6 +1577,40 @@ class TestPairingModel:
         chick_1 = make_child(self.sire, self.dam, today() - dt_days(5))
         assert chick_1.birth_pairing() == pairing
 
+    # both ends of the pairing are inclusive, and birth_pairing() should agree
+    # with Pairing.eggs()
+    @pytest.mark.parametrize(
+        "laid_after_start,in_pairing",
+        [(-1, False), (0, True), (4, True), (8, True), (9, False)],
+    )
+    def test_animal_birth_pairing_dates(self, laid_after_start, in_pairing):
+        began_on = today() - dt_days(10)
+        pairing = Pairing.objects.create(
+            sire=self.sire,
+            dam=self.dam,
+            began_on=began_on,
+            ended_on=began_on + dt_days(8),
+        )
+        egg = Animal.objects.create_from_parents(
+            sire=self.sire,
+            dam=self.dam,
+            date=began_on + dt_days(laid_after_start),
+            status=models.get_unborn_creation_event_type(),
+            entered_by=models.get_sentinel_user(),
+            location=None,
+        )
+        assert (egg in pairing.eggs()) is in_pairing
+        assert egg.birth_pairing() == (pairing if in_pairing else None)
+
+    def test_animal_birth_pairing_open_pairing(self):
+        pairing = Pairing.objects.create(
+            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
+        )
+        egg = pairing.create_egg(
+            pairing.began_on, entered_by=models.get_sentinel_user()
+        )
+        assert egg.birth_pairing() == pairing
+
     def test_related_events(self):
         pairing = Pairing.objects.create(
             sire=self.sire,
@@ -2120,34 +2154,6 @@ class TestModelPinnedBugs:
             location=self.aviary,
             sex=Animal.Sex.FEMALE,
         )
-
-    @pytest.mark.pinned_bug(
-        "birth_pairing() is None for an egg laid on the day the pairing began"
-    )
-    def test_birth_pairing_excludes_egg_laid_on_began_on(self):
-        pairing = Pairing.objects.create(
-            sire=self.sire, dam=self.dam, began_on=today() - dt_days(10)
-        )
-        egg = pairing.create_egg(pairing.began_on, entered_by=self.user)
-        assert egg in pairing.eggs()
-        # BUG: began_on is inclusive everywhere else, so this should be pairing
-        assert egg.birth_pairing() is None
-
-    @pytest.mark.pinned_bug(
-        "eggs() includes an egg laid on ended_on, but birth_pairing() does not"
-    )
-    def test_birth_pairing_and_eggs_disagree_on_ended_on(self):
-        pairing = Pairing.objects.create(
-            sire=self.sire,
-            dam=self.dam,
-            began_on=today() - dt_days(10),
-            ended_on=today() - dt_days(2),
-        )
-        egg = pairing.create_egg(pairing.ended_on, entered_by=self.user)
-        # BUG: the two methods should agree; Pairing's docstring says ended_on
-        # is exclusive, which would make eggs() the one that is wrong
-        assert egg in pairing.eggs()
-        assert egg.birth_pairing() is None
 
     @pytest.mark.pinned_bug(
         "close() on a pairing that has not begun yet says it is already closed"

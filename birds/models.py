@@ -821,15 +821,17 @@ class Animal(models.Model):
                 ),
             )
         )
-        if events["born_on"] is None:
+        born_on = events["born_on"]
+        if born_on is None:
             return None
+        # both ends are inclusive, matching Pairing.eggs()
         return (
             Pairing.objects.filter(
                 sire=self.sire(),
                 dam=self.dam(),
+                began_on__lte=born_on,
             )
-            .exclude(began_on__gte=events["born_on"])
-            .exclude(ended_on__lte=events["born_on"])
+            .filter(Q(ended_on__isnull=True) | Q(ended_on__gte=born_on))
             .first()
         )
 

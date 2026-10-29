@@ -24,7 +24,7 @@
 <dl class="dl-horizontal">
   <dt><u>family history</u></dt><dd/>
   <dt>acquired</dt><dd>{{ animal.acquisition_event.event_date }}</dd>
-  <dt>birth pairing</dt><dd> {% if animal.birth_pairing %}<a href="{{ animal.birth_pairing.get_absolute_url }}">{{ animal.birth_pairing.began_on}} - {{ animal.birth_pairing.ended_on|default_if_none:""}}</a>{% endif %}</dd>
+  <dt>birth pairing</dt><dd> {% with birth_pairing=animal.birth_pairing %}{% if birth_pairing %}<a href="{{ birth_pairing.get_absolute_url }}">{{ birth_pairing.began_on}} - {{ birth_pairing.ended_on|default_if_none:""}}</a>{% endif %}{% endwith %}</dd>
   <dt>sire</dt><dd>{% if animal.sire %}<a href="{{ animal.sire.get_absolute_url }}">{{ animal.sire }}</a>: {{ animal.sire.history.summary }}{% endif %}</dd>
   <dt>paternal grandsire</dt><dd>{% if animal.sire.sire %}<a href="{{ animal.sire.sire.get_absolute_url }}">{{ animal.sire.sire }}</a>: {{ animal.sire.sire.history.summary }}{% endif %}</dd>
   <dt>paternal granddam</dt><dd>{% if animal.sire.dam %}<a href="{{ animal.sire.dam.get_absolute_url }}">{{ animal.sire.dam }}</a>: {{ animal.sire.dam.history.summary }}{% endif %}</dd>
