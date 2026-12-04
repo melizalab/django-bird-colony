@@ -151,4 +151,4 @@ as on CI.
 Changelog
 ~~~~~~~~~
 
-See `CHANGELOG.rst <https://github.com/melizalab/django-bird-colony/blob/master/CHANGELOG.rst>`_.
+See `CHANGELOG.md <https://github.com/melizalab/django-bird-colony/blob/master/CHANGELOG.md>`_.
