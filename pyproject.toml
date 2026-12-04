@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "django-bird-colony"
-version = "0.15.0"
+version = "0.15.1.dev0"
 description = "A simple Django app for managing a bird breeding colony"
 readme = "README.rst"
 requires-python = ">=3.11"
@@ -43,9 +43,6 @@ dependencies = [
 Homepage = "https://github.com/melizalab/django-bird-colony"
 Changelog = "https://github.com/melizalab/django-bird-colony/blob/master/CHANGELOG.rst"
 
-# [tool.hatch.version]
-# path = "birds/__init__.py"
-
 [dependency-groups]
 dev = [
     "pytest-cov>=5.0.0",
@@ -66,12 +63,7 @@ django_find_project = false
 python_files = ["test_*.py", "*_test.py"]
 addopts = "-v --cov=birds --cov-report=term-missing"
 testpaths = ["birds/tests"]
-env_viles = [".env", ".test.env", "deploy.env"]
-
-[tool.black]
-line-length = 88
-target-version = ["py311"]
-include = '\.pyi?$'
+env_files = [".env", ".test.env", "deploy.env"]
 
 [tool.ruff]
 line-length = 88
@@ -85,7 +77,6 @@ select = [
     "F",  # pyflakes
     "I",  # isort
     "B",  # flake8-bugbear
-    "I",   # isort
     "PGH", # pygrep-hooks
     "RUF", # Ruff-specific
     "UP",  # pyupgrade
@@ -95,16 +86,12 @@ ignore = ["E221", "E501", "E701", "RUF012"]
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
 
-[tool.mypy]
-python_version = "3.8"
-ignore_missing_imports = true
-strict_optional = true
-check_untyped_defs = true
-
 [tool.hatch.build]
 include = ["birds/**"]
 exclude = ["*test*"]
-artifacts = ["README.rst"]
 
 [tool.hatch.build.targets.sdist]
 include = ["birds/**", "CHANGELOG.rst"]
+
+[tool.ty.src]
+exclude = ["build", "attic"]
