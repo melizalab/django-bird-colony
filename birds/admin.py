@@ -43,10 +43,9 @@ class AnimalAdmin(admin.ModelAdmin):
         TagInline,
     )
 
+    @admin.display(description="Tags")
     def display_tags(self, obj):
         return ", ".join([tag.name for tag in obj.tags.all()])
-
-    display_tags.short_description = "Tags"
 
 
 class EventAdmin(admin.ModelAdmin):

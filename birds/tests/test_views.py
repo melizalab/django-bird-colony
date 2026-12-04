@@ -9,7 +9,7 @@ from collections import Counter
 from operator import itemgetter
 
 import pytest
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.core.exceptions import FieldError
 from django.urls import reverse
 from django.utils.formats import date_format
@@ -35,7 +35,6 @@ from birds.models import (
 )
 
 warnings.filterwarnings("error")
-User = get_user_model()
 
 
 def today() -> datetime.date:
@@ -81,7 +80,7 @@ class BaseColonyTest:
         )
         self.n_children = 10
         self.n_eggs = 5
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
         pairing = Pairing.objects.create_with_events(
             sire=self.sire,
             dam=self.dam,
@@ -626,9 +625,9 @@ class TestEventSummary:
         assert zf_counts[0] == self.species.common_name
         # the chicks age group will depend on how many days it's been since the
         # start of the month
-        expected_chick_age_group = (
-            self.species.age_set.filter(min_days__lt=date.day).first().name
-        )
+        chick_age_group = self.species.age_set.filter(min_days__lt=date.day).first()
+        assert chick_age_group is not None
+        expected_chick_age_group = chick_age_group.name
         assert zf_counts[1] == [
             ("adult", {"M": 1, "F": 1}),
             (expected_chick_age_group, {"U": 4}),
@@ -900,6 +899,7 @@ class TestUpdateSexFormView:
         assert response.status_code == 302
         assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
         animal = Animal.objects.first()
+        assert animal is not None
         assert animal.sex == "M"
         assert animal.event_set.count() == 1
 
@@ -1252,7 +1252,7 @@ class TestPairingFormView(BasePairingTest):
 
     def test_create_pairing(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
-        location = Location.objects.filter(nest=True).first()
+        location = Location.objects.filter(nest=True)[0]
         response = self.client.post(
             reverse("birds:new_pairing"),
             {
@@ -1273,7 +1273,7 @@ class TestPairingFormView(BasePairingTest):
 
     def test_cannot_create_pairing_in_future(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
-        location = Location.objects.filter(nest=True).first()
+        location = Location.objects.filter(nest=True)[0]
         response = self.client.post(
             reverse("birds:new_pairing"),
             {
@@ -1292,7 +1292,7 @@ class TestPairingFormView(BasePairingTest):
 
     def test_cannot_create_pairing_overlapping_later_one(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
-        location = Location.objects.filter(nest=True).first()
+        location = Location.objects.filter(nest=True)[0]
         response = self.client.post(
             reverse("birds:new_pairing"),
             {
@@ -1636,7 +1636,7 @@ class TestBreedingCheckFormView:
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
         self.pairing = Pairing.objects.create_with_events(
             sire=self.sire,
             dam=self.dam,
@@ -1850,7 +1850,7 @@ class TestBreedingCheckFormNewPairingView:
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
 
     @pytest.fixture(autouse=True)
     def setup(self, setup_data):
@@ -1996,7 +1996,7 @@ class TestViewPinnedBugs:
         "breeding check crashes if an invalid POST has a different number of nests"
     )
     def test_breeding_check_invalid_post_with_extra_nest(self):
-        nest = Location.objects.filter(nest=True).first()
+        nest = Location.objects.filter(nest=True)[0]
         pairing = Pairing.objects.create_with_events(
             sire=self.sire,
             dam=self.dam,

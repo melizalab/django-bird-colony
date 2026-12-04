@@ -27,7 +27,7 @@ class Pedigree:
         """Construct a pedigree from a sequence of (id, sire, dam) tuples"""
         return cls(*zip(*animals, strict=False))
 
-    def index(self, name: str) -> int:
+    def index(self, name: str | None) -> int:
         return self.indices.get(name, 0)
 
     def sire_array(self) -> np.ndarray:

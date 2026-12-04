@@ -23,6 +23,8 @@ class Command(BaseCommand):
             for candidate in candidates:
                 m = rx.search(candidate.description)
                 try:
+                    if m is None:
+                        raise ValueError("no match")
                     value = float(m.group(1))
                     measurement = Measurement.objects.create(
                         event=candidate, type=measure, value=value

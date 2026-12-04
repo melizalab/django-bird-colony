@@ -43,7 +43,7 @@ class TestTabulatePairs:
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
 
     def test_since_after_until(self):
         until = datetime.date.today()

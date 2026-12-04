@@ -4,7 +4,16 @@
 
 from rest_framework import serializers
 
-from birds.models import Animal, Event, Location, Measure, Measurement, Pairing, Status
+from birds.models import (
+    Animal,
+    AnimalLifeHistory,
+    Event,
+    Location,
+    Measure,
+    Measurement,
+    Pairing,
+    Status,
+)
 
 
 class AnimalSerializer(serializers.ModelSerializer):
@@ -48,10 +57,10 @@ class AnimalDetailSerializer(AnimalSerializer):
     def get_age_days(self, obj):
         try:
             return obj.life_history.age().days
-        except (Animal.life_history.RelatedObjectDoesNotExist, AttributeError):
+        except (AnimalLifeHistory.DoesNotExist, AttributeError):
             pass
 
-    class Meta:
+    class Meta(AnimalSerializer.Meta):
         model = Animal
         fields = (
             "name",

@@ -24,6 +24,7 @@ from birds.forms import (
     NewPairingForm,
     SexForm,
     TagChangeForm,
+    choice_field,
 )
 from birds.models import (
     Animal,
@@ -204,7 +205,9 @@ class TestNewBandForm:
 
     def test_band_color_options_exclude_historical_and_external(self):
         form = NewBandForm()
-        assert Counter(form.fields["band_color"].queryset) == Counter([self.color])
+        assert Counter(choice_field(form, "band_color").queryset) == Counter(
+            [self.color]
+        )
         html = str(form["band_color"])
         assert self.color.name in html
         assert self.historical_color.name not in html
@@ -280,7 +283,8 @@ class TestNewAnimalForm:
 
     def test_band_color_options_exclude_historical_and_external(self):
         form = NewAnimalForm()
-        options = form.fields["band_color"].queryset
+        options = choice_field(form, "band_color").queryset
+        assert options is not None
         assert self.color in options
         assert self.historical_color not in options
         assert self.external_color not in options
@@ -731,7 +735,7 @@ class TestBreedingCheckForm:
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
         self.pairing = Pairing.objects.create_with_events(
             sire=self.sire,
             dam=self.dam,
@@ -923,7 +927,7 @@ class TestBreedingCheckNewPairingForm:
             sex=Animal.Sex.FEMALE,
             band_number=2,
         )
-        self.nest = Location.objects.filter(nest=True).first()
+        self.nest = Location.objects.filter(nest=True)[0]
 
     def test_nest_check_same_day(self):
         pairing = Pairing.objects.create_with_events(

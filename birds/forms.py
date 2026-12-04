@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright 2014-2026 C Daniel Meliza and contributors
 
+from typing import cast
+
 from django import forms
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
@@ -23,6 +25,11 @@ from birds.models import (
     Status,
     Tag,
 )
+
+
+def choice_field(form: forms.BaseForm, name: str) -> forms.ModelChoiceField:
+    """The form's model choice field `name`, to set its queryset"""
+    return cast(forms.ModelChoiceField, form.fields[name])
 
 
 def get_status_or_error(name: str):
@@ -76,8 +83,8 @@ class NewPairingForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         qs = Animal.objects.with_dates().alive().order_by("band_color", "band_number")
-        self.fields["sire"].queryset = qs.filter(sex=Animal.Sex.MALE)
-        self.fields["dam"].queryset = qs.filter(sex=Animal.Sex.FEMALE)
+        choice_field(self, "sire").queryset = qs.filter(sex=Animal.Sex.MALE)
+        choice_field(self, "dam").queryset = qs.filter(sex=Animal.Sex.FEMALE)
 
     def clean_began_on(self):
         began_on = self.cleaned_data["began_on"]
@@ -86,7 +93,8 @@ class NewPairingForm(forms.Form):
         return began_on
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         # if began_on is missing or invalid, the field error is shown instead of
         # checking for overlapping pairings
         began_on = data.get("began_on")
@@ -166,7 +174,8 @@ class BreedingCheckForm(forms.Form):
     chicks = forms.IntegerField(label="chicks", min_value=0)
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         # skip the form-level checks until the field errors are fixed. This
         # includes an infrequent but difficult to reproduce condition where the
         # parent class has an error validating the "pairing" field.
@@ -238,7 +247,8 @@ class NewBandForm(forms.Form):
     user = forms.ModelChoiceField(queryset=User.objects.filter(is_active=True))
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         # skip the form-level checks until the field errors are fixed
         if self.errors:
             return data
@@ -288,7 +298,8 @@ class TagChangeForm(forms.Form):
     )
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         data["status"] = get_status_or_error(models.RESERVATION_EVENT_NAME)
         return data
 
@@ -322,7 +333,8 @@ class SexForm(forms.Form):
     entered_by = forms.ModelChoiceField(queryset=User.objects.filter(is_active=True))
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         data["status"] = get_status_or_error(models.NOTE_EVENT_NAME)
         return data
 
@@ -352,11 +364,12 @@ class NewAnimalForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         qs = Animal.objects.alive()
-        self.fields["sire"].queryset = qs.filter(sex__exact="M")
-        self.fields["dam"].queryset = qs.filter(sex__exact="F")
+        choice_field(self, "sire").queryset = qs.filter(sex__exact="M")
+        choice_field(self, "dam").queryset = qs.filter(sex__exact="F")
 
     def clean(self):
-        data = super().clean()
+        super().clean()
+        data = self.cleaned_data
         # skip the form-level checks until the field errors are fixed
         if self.errors:
             return data

@@ -6,7 +6,7 @@ import datetime
 import warnings
 
 import pytest
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -21,7 +21,6 @@ from birds.models import (
 )
 
 warnings.filterwarnings("error")
-User = get_user_model()
 
 
 class TestApiView:

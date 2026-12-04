@@ -45,6 +45,7 @@ from birds.forms import (
     SexForm,
     TagChangeForm,
     TagCreateForm,
+    choice_field,
 )
 from birds.models import (
     ADULT_ANIMAL_NAME,
@@ -379,7 +380,7 @@ def create_tag(request, uuid: str):
 
 # Events
 @require_http_methods(["GET"])
-def event_list(request, *, animal: str | None = None, location: int | None = None):
+def event_list(request, *, animal=None, location=None):
     qs = Event.objects.with_related().order_by("-date", "-created_at")
     if animal is not None:
         animal = get_object_or_404(Animal, uuid=animal)
@@ -413,7 +414,7 @@ def event_list(request, *, animal: str | None = None, location: int | None = Non
 
 
 @require_http_methods(["GET", "POST"])
-def event_entry(request, event: int | None = None, animal: str | None = None):
+def event_entry(request, event=None, animal=None):
     if event:
         # editing an existing event
         event = get_object_or_404(Event, pk=event)
@@ -425,6 +426,8 @@ def event_entry(request, event: int | None = None, animal: str | None = None):
         animal = get_object_or_404(Animal, pk=animal)
         form = EventForm(request.POST or None)
         action = reverse("birds:event_entry", kwargs={"animal": animal.uuid})
+    else:
+        raise Http404
 
     MeasurementFormSet = formset_factory(MeasurementForm, extra=0, can_delete=False)
     if event:
@@ -490,11 +493,7 @@ def event_entry(request, event: int | None = None, animal: str | None = None):
 
 # Measurements
 @require_http_methods(["GET"])
-def measurement_list(
-    request,
-    *,
-    animal: str | None = None,
-):
+def measurement_list(request, *, animal=None):
     qs = Measurement.objects.select_related(
         "type",
         "event",
@@ -753,11 +752,11 @@ def new_pairing_entry(request, pk: int | None = None):
         form.initial["entered_by"] = request.user
         if pk is not None:
             old_pairing = get_object_or_404(Pairing, pk=pk)
-            form.fields["sire"].queryset = Animal.objects.filter(
+            choice_field(form, "sire").queryset = Animal.objects.filter(
                 uuid=old_pairing.sire.uuid
             )
             form.initial["sire"] = old_pairing.sire
-            form.fields["dam"].queryset = Animal.objects.filter(
+            choice_field(form, "dam").queryset = Animal.objects.filter(
                 uuid=old_pairing.dam.uuid
             )
             form.initial["dam"] = old_pairing.dam
@@ -872,7 +871,7 @@ def sample_type_list(request):
 
 
 @require_http_methods(["GET"])
-def sample_list(request, animal: str | None = None):
+def sample_list(request, animal=None):
     qs = Sample.objects.select_related(
         "type",
         "location",
@@ -926,7 +925,7 @@ def new_sample_entry(request, uuid: str):
             return HttpResponseRedirect(reverse("birds:animal", args=(animal.pk,)))
     else:
         form = SampleForm()
-        form.fields["source"].queryset = Sample.objects.filter(animal=animal)
+        choice_field(form, "source").queryset = Sample.objects.filter(animal=animal)
         # this needs to be formatted in a way that's compatible with the
         # datetime widget
         # form.initial["date"] = datetime.date.today()

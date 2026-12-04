@@ -4,7 +4,7 @@
 
 import json
 
-import requests as rq
+import requests as rq  # ty: ignore[import-not-found]
 
 if __name__ == "__main__":
     import argparse

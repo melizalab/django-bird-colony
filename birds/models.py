@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Sequence
 from functools import lru_cache
 from itertools import groupby
-from typing import Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -35,6 +35,9 @@ from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 
 from birds import pedigree
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
 
 BIRTH_EVENT_NAME = "hatched"
 DEATH_EVENT_NAME = "died"
@@ -69,6 +72,8 @@ def get_sentinel_user():
 
 class Species(models.Model):
     """Represents an animal species. Every animal belongs to a species."""
+
+    age_set: "RelatedManager[Age]"
 
     id = models.AutoField(primary_key=True)
     common_name = models.CharField(max_length=45)
@@ -129,6 +134,8 @@ class Plumage(models.Model):
 
 class Tag(models.Model):
     """Represents a tag for an animal's status in the colony. Replaces the reservation system."""
+
+    animals: "AnimalQuerySet"
 
     id = models.AutoField(primary_key=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -191,9 +198,9 @@ class Status(models.Model):
     def effect(self) -> str | None:
         """Summarize the effect of the event"""
         if self.adds is not None:
-            return Status.AdditionType(self.adds).label
+            return str(Status.AdditionType(self.adds).label)
         elif self.removes is not None:
-            return Status.RemovalType(self.removes).label
+            return str(Status.RemovalType(self.removes).label)
 
     class Meta:
         ordering = ("name",)
@@ -295,6 +302,11 @@ class Location(models.Model):
 
     """
 
+    event_set: "EventQuerySet"
+    # set on each location by views.location_list
+    animal_count: int
+    egg_count: int
+
     id = models.AutoField(primary_key=True)
     name = models.CharField(max_length=45)
     description = models.TextField(default="")
@@ -355,7 +367,9 @@ class Age(models.Model):
         verbose_name_plural = "age ranges"
 
 
-class AnimalManager(models.Manager):
+class AnimalQuerySet(models.QuerySet):
+    """Supports queries based on status that require joining on the event table"""
+
     def create_with_event(
         self,
         species: Species,
@@ -363,7 +377,7 @@ class AnimalManager(models.Manager):
         date: datetime.date,
         status: Status,
         entered_by: settings.AUTH_USER_MODEL,
-        location: Location,
+        location: Location | None,
         description: str | None = None,
         **animal_properties,
     ):
@@ -387,7 +401,7 @@ class AnimalManager(models.Manager):
         date: datetime.date,
         status: Status,
         entered_by: settings.AUTH_USER_MODEL,
-        location: Location,
+        location: Location | None,
         description: str | None = None,
         **animal_properties,
     ):
@@ -406,10 +420,6 @@ class AnimalManager(models.Manager):
         animal.parents.set([sire, dam])
         animal.save()
         return animal
-
-
-class AnimalQuerySet(models.QuerySet):
-    """Supports queries based on status that require joining on the event table"""
 
     def with_location(self, on_date: datetime.date | None = None):
         """Annotate the birds with their location (id only) as of `on_date`. Use
@@ -601,7 +611,7 @@ class ParentManger(models.Manager):
 
     def pedigree_subgraph_keys(
         self, target_animals: list["Animal"] | None = None
-    ) -> list[uuid.UUID, list[uuid.UUID | None]]:
+    ) -> list[tuple[uuid.UUID, list[uuid.UUID]]]:
         """Returns the pedigree for all animals with children and `target_animals`
 
         Each bird is listed with its parents (which can be 2, 1, or 0 birds). The dam is always listed first.
@@ -657,6 +667,10 @@ class Parent(models.Model):
 class Animal(models.Model):
     """Represents an individual animal"""
 
+    children: "AnimalQuerySet"
+    event_set: "EventQuerySet"
+    life_history: "AnimalLifeHistory"
+
     class Sex(models.TextChoices):
         MALE = "M", _("male")
         FEMALE = "F", _("female")
@@ -688,12 +702,12 @@ class Animal(models.Model):
         blank=True,
         help_text="specify additional attributes for the animal",
     )
-    objects = AnimalManager.from_queryset(AnimalQuerySet)()
+    objects = cast(AnimalQuerySet, AnimalQuerySet.as_manager())
 
     def short_uuid(self) -> str:
         return str(self.uuid).split("-")[0]
 
-    def band(self) -> str:
+    def band(self) -> str | None:
         if self.band_number is not None:
             if self.band_color:
                 return f"{self.band_color}_{self.band_number:d}"
@@ -1256,7 +1270,7 @@ class Event(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
-    objects = EventQuerySet.as_manager()
+    objects = cast(EventQuerySet, EventQuerySet.as_manager())
 
     def __str__(self) -> str:
         return f"{self.animal}: {self.status} on {self.date}"
@@ -1271,7 +1285,7 @@ class Event(models.Model):
             born_on = self.animal.life_history.born_on
             if self.date >= born_on:
                 return self.date - born_on
-        except (Animal.life_history.RelatedObjectDoesNotExist, TypeError):
+        except (AnimalLifeHistory.DoesNotExist, TypeError):
             pass
 
     def age_display(self) -> str:
@@ -1309,7 +1323,7 @@ class Event(models.Model):
         get_latest_by = ("date", "created_at")
 
 
-class PairingManager(models.Manager):
+class PairingQuerySet(models.QuerySet):
     def create_with_events(
         self,
         *,
@@ -1318,7 +1332,7 @@ class PairingManager(models.Manager):
         began_on: datetime.date,
         purpose: str,
         entered_by: settings.AUTH_USER_MODEL,
-        location: Location,
+        location: Location | None,
     ):
         """Create a new pairing and add events to the sire and dam"""
         status = Status.objects.get(name=MOVED_EVENT_NAME)
@@ -1343,8 +1357,6 @@ class PairingManager(models.Manager):
         )
         return pairing
 
-
-class PairingQuerySet(models.QuerySet):
     def active(self, on_date: datetime.date | None = None):
         on_date = on_date or datetime.date.today()
         return self.filter(
@@ -1456,7 +1468,7 @@ class Pairing(models.Model):
         blank=True, help_text="notes on the outcome of the pairing"
     )
 
-    objects = PairingManager.from_queryset(PairingQuerySet)()
+    objects = cast(PairingQuerySet, PairingQuerySet.as_manager())
 
     def __str__(self) -> str:
         return f"{self.short_name} ({self.date_range()})"
@@ -1478,7 +1490,7 @@ class Pairing(models.Model):
             return False
         return self.ended_on is None or self.ended_on > on_date
 
-    def oldest_living_progeny_age(self) -> datetime.timedelta:
+    def oldest_living_progeny_age(self) -> datetime.timedelta | None:
         date_query = Q(life_history__born_on__gte=self.began_on)
         if self.ended_on is not None:
             date_query &= Q(life_history__born_on__lte=self.ended_on)
