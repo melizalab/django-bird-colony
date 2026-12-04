@@ -169,7 +169,7 @@ class TestTabulatePairs:
         pair.close(
             until - datetime.timedelta(days=1), entered_by=models.get_sentinel_user()
         )
-        dates, data = tools.tabulate_pairs(since, until, only_active=True)
+        _dates, data = tools.tabulate_pairs(since, until, only_active=True)
         assert len(data) == 0
 
     def test_pair_created_today_only_active(self):

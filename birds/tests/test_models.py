@@ -295,9 +295,9 @@ class TestAnimalModel:
         assert bird not in Animal.objects.unhatched().alive()
         assert bird not in Animal.objects.alive().unhatched()
         assert bird not in Animal.objects.lost()
-        assert (
-            bird.history.expected_hatch() is None
-        ), "hatched bird should not have expected hatch"
+        assert bird.history.expected_hatch() is None, (
+            "hatched bird should not have expected hatch"
+        )
 
         status_died = Status.objects.get(name="died")
         assert status_died.removes is not None
@@ -533,9 +533,9 @@ class TestAnimalModel:
         )
         assert abird.last_location_id is None
 
-        assert (
-            abird.history.last_location == location_2
-        ), "cached location in life history does not match last location"
+        assert abird.history.last_location == location_2, (
+            "cached location in life history does not match last location"
+        )
 
     def test_updating_sex(self):
         species = Species.objects.get(pk=1)
@@ -728,15 +728,15 @@ class TestParentModel:
         assert child.full_siblings().count() == 0
         assert sire.children.contains(child)
         assert dam.children.contains(child)
-        assert (
-            sire.children.unhatched().count() == 1
-        ), "a bird with no events should be in the unhatched group"
-        assert (
-            sire.children.hatched().count() == 0
-        ), "a bird with no events should not be in the hatched group"
-        assert (
-            sire.children.alive().count() == 0
-        ), "a bird with no events should not be in the alive group"
+        assert sire.children.unhatched().count() == 1, (
+            "a bird with no events should be in the unhatched group"
+        )
+        assert sire.children.hatched().count() == 0, (
+            "a bird with no events should not be in the hatched group"
+        )
+        assert sire.children.alive().count() == 0, (
+            "a bird with no events should not be in the alive group"
+        )
 
     def test_create_bird_from_parents(self):
         species = Species.objects.get(pk=1)
@@ -997,17 +997,17 @@ class TestParentModel:
         )
 
         bird = Animal.objects.get(pk=sire.pk)
-        assert (
-            bird.history.inbreeding_coefficient == 0.0
-        ), "founder should have inbreeding of 0"
+        assert bird.history.inbreeding_coefficient == 0.0, (
+            "founder should have inbreeding of 0"
+        )
         bird = Animal.objects.get(pk=son.pk)
-        assert (
-            bird.history.inbreeding_coefficient == 0.0
-        ), "son of two founders should have inbreeding of 0"
+        assert bird.history.inbreeding_coefficient == 0.0, (
+            "son of two founders should have inbreeding of 0"
+        )
         bird = Animal.objects.get(pk=double_grandson.pk)
-        assert (
-            bird.history.inbreeding_coefficient == 0.25
-        ), "double grandchild should have inbreeding of 0.25"
+        assert bird.history.inbreeding_coefficient == 0.25, (
+            "double grandchild should have inbreeding of 0.25"
+        )
 
     def test_inbreeding_coefficient_kept_after_death(self):
         # dead animals without hatched children are left out of the pedigree,
@@ -1293,52 +1293,52 @@ class TestPairingModel:
         pairing = Pairing.objects.create(
             sire=self.sire, dam=self.dam, began_on=pairing_began_on
         )
-        assert not pairing.active(
-            on_date=pairing_began_on - dt_days(1)
-        ), "unclosed pairing is inactive before it began"
+        assert not pairing.active(on_date=pairing_began_on - dt_days(1)), (
+            "unclosed pairing is inactive before it began"
+        )
         assert pairing not in Pairing.objects.active(
             on_date=pairing_began_on - dt_days(1)
         ), "unclosed pairing is inactive before it began"
-        assert pairing.active(
-            on_date=pairing_began_on
-        ), "unclosed pairing is active on the day it began"
-        assert pairing in Pairing.objects.active(
-            on_date=pairing_began_on
-        ), "unclosed pairing is active on the day it began"
-        assert pairing.active(
-            on_date=date_after_start
-        ), "unclosed pairing is active after it began"
-        assert pairing in Pairing.objects.active(
-            on_date=date_after_start
-        ), "unclosed pairing is active after it began"
+        assert pairing.active(on_date=pairing_began_on), (
+            "unclosed pairing is active on the day it began"
+        )
+        assert pairing in Pairing.objects.active(on_date=pairing_began_on), (
+            "unclosed pairing is active on the day it began"
+        )
+        assert pairing.active(on_date=date_after_start), (
+            "unclosed pairing is active after it began"
+        )
+        assert pairing in Pairing.objects.active(on_date=date_after_start), (
+            "unclosed pairing is active after it began"
+        )
 
         # then close the pairing and check the same dates plus the end date
         pairing.ended_on = pairing_ended_on
         pairing.save()
-        assert not pairing.active(
-            on_date=pairing_began_on - dt_days(1)
-        ), "closed pairing is inactive before it began"
+        assert not pairing.active(on_date=pairing_began_on - dt_days(1)), (
+            "closed pairing is inactive before it began"
+        )
         assert pairing not in Pairing.objects.active(
             on_date=pairing_began_on - dt_days(1)
         ), "closed pairing is inactive before it began"
-        assert pairing.active(
-            on_date=pairing_began_on
-        ), "closed pairing is active on the day it began"
-        assert pairing in Pairing.objects.active(
-            on_date=pairing_began_on
-        ), "closed pairing is active on the day it began"
+        assert pairing.active(on_date=pairing_began_on), (
+            "closed pairing is active on the day it began"
+        )
+        assert pairing in Pairing.objects.active(on_date=pairing_began_on), (
+            "closed pairing is active on the day it began"
+        )
         # TODO: check that the closed pairing is active on a date between
         # began_on and ended_on (e.g. date_after_start)
-        assert not pairing.active(
-            on_date=pairing_ended_on
-        ), "closed pairing is inactive on the day it ended"
-        assert pairing not in Pairing.objects.active(
-            on_date=pairing_ended_on
-        ), "closed pairing is inactive on the day it ended"
+        assert not pairing.active(on_date=pairing_ended_on), (
+            "closed pairing is inactive on the day it ended"
+        )
+        assert pairing not in Pairing.objects.active(on_date=pairing_ended_on), (
+            "closed pairing is inactive on the day it ended"
+        )
         assert not pairing.active(), "closed pairing is inactive after it ended"
-        assert (
-            pairing not in Pairing.objects.active()
-        ), "closed pairing is inactive after it ended"
+        assert pairing not in Pairing.objects.active(), (
+            "closed pairing is inactive after it ended"
+        )
 
     def test_pairing_active_between_dates(self):
         pairing_began_on = today() - dt_days(10)
@@ -1353,37 +1353,37 @@ class TestPairingModel:
             pairing_began_on - dt_days(10),
             pairing_began_on - dt_days(1),
         )
-        assert (
-            active_before.count() == 0
-        ), "pairing should not be active in a window before the pairing began"
+        assert active_before.count() == 0, (
+            "pairing should not be active in a window before the pairing began"
+        )
         active_around_start = Pairing.objects.active_between(
             pairing_began_on - dt_days(2),
             pairing_began_on + dt_days(2),
         )
-        assert (
-            pairing in active_around_start
-        ), "pairing should be active in a window that includes began_on"
+        assert pairing in active_around_start, (
+            "pairing should be active in a window that includes began_on"
+        )
         active_within_pairing = Pairing.objects.active_between(
             pairing_began_on + dt_days(2),
             pairing_ended_on - dt_days(2),
         )
-        assert (
-            pairing in active_within_pairing
-        ), "pairing should be active in a window between began_on and ended_on"
+        assert pairing in active_within_pairing, (
+            "pairing should be active in a window between began_on and ended_on"
+        )
         active_around_end = Pairing.objects.active_between(
             pairing_ended_on - dt_days(2),
             pairing_ended_on + dt_days(2),
         )
-        assert (
-            pairing in active_around_end
-        ), "pairing should be active in a window between began_on and ended_on"
+        assert pairing in active_around_end, (
+            "pairing should be active in a window between began_on and ended_on"
+        )
         active_after_end = Pairing.objects.active_between(
             pairing_ended_on + dt_days(2),
             pairing_ended_on + dt_days(4),
         )
-        assert (
-            active_after_end.count() == 0
-        ), "pairing should be not be active in a window after ended_on"
+        assert active_after_end.count() == 0, (
+            "pairing should be not be active in a window after ended_on"
+        )
 
     def test_bird_pairing_lists(self):
         pairing_1 = Pairing.objects.create(
@@ -1434,21 +1434,21 @@ class TestPairingModel:
         Event.objects.create(
             animal=egg, status=status_laid, date=laid_on, entered_by=user
         )
-        assert (
-            pairing.eggs().count() == 0
-        ), "egg laid before pairing is incorrectly associated with the pairing"
+        assert pairing.eggs().count() == 0, (
+            "egg laid before pairing is incorrectly associated with the pairing"
+        )
 
         laid_on = pairing_ended_on - dt_days(4)
         egg = pairing.create_egg(date=laid_on, entered_by=user)
-        assert Counter(pairing.eggs()) == Counter(
-            [egg]
-        ), "egg laid during the pairing is not associated with it"
-        assert egg not in pairing.eggs().existing(
-            pairing_ended_on - dt_days(5)
-        ), "egg laid in pairing does not exist before it was created"
-        assert egg in pairing.eggs().existing(
-            pairing_ended_on - dt_days(3)
-        ), "egg laid in pairing exists after it was created"
+        assert Counter(pairing.eggs()) == Counter([egg]), (
+            "egg laid during the pairing is not associated with it"
+        )
+        assert egg not in pairing.eggs().existing(pairing_ended_on - dt_days(5)), (
+            "egg laid in pairing does not exist before it was created"
+        )
+        assert egg in pairing.eggs().existing(pairing_ended_on - dt_days(3)), (
+            "egg laid in pairing exists after it was created"
+        )
 
         egg = Animal.objects.create(species=self.sire.species)
         egg.parents.set([self.sire, self.dam])
@@ -1456,9 +1456,9 @@ class TestPairingModel:
         Event.objects.create(
             animal=egg, status=status_laid, date=laid_on, entered_by=user
         )
-        assert (
-            egg not in pairing.eggs()
-        ), "egg laid after the pairing is incorrectly associated with the pairing"
+        assert egg not in pairing.eggs(), (
+            "egg laid after the pairing is incorrectly associated with the pairing"
+        )
 
         # check that the annotation counts eggs correctly
         annotated_pairing = Pairing.objects.with_progeny_stats().get(pk=pairing.pk)
@@ -1490,15 +1490,15 @@ class TestPairingModel:
             date=lost_on,
             entered_by=user,
         )
-        assert egg not in pairing.eggs().existing(
-            laid_on - dt_days(1)
-        ), "egg laid in pairing does not exist before it was created"
-        assert egg in pairing.eggs().existing(
-            laid_on + dt_days(1)
-        ), "egg laid in pairing exists after it was created"
-        assert egg not in pairing.eggs().existing(
-            lost_on + dt_days(1)
-        ), "egg laid in pairing does not exist after it was lost"
+        assert egg not in pairing.eggs().existing(laid_on - dt_days(1)), (
+            "egg laid in pairing does not exist before it was created"
+        )
+        assert egg in pairing.eggs().existing(laid_on + dt_days(1)), (
+            "egg laid in pairing exists after it was created"
+        )
+        assert egg not in pairing.eggs().existing(lost_on + dt_days(1)), (
+            "egg laid in pairing does not exist after it was lost"
+        )
 
     def test_pairing_progeny_stats(self):
         laid_status = models.get_unborn_creation_event_type()
@@ -1665,16 +1665,16 @@ class TestPairingModel:
             began_on=pairing_began_on,
         )
         assert pairing in Pairing.objects.active()
-        assert (
-            pairing.last_location() is None
-        ), "pairing without events should have no location"
-        assert (
-            pairing.last_location(on_date=today() - dt_days(12)) is None
-        ), "pairing without events should have no location before pairing started"
+        assert pairing.last_location() is None, (
+            "pairing without events should have no location"
+        )
+        assert pairing.last_location(on_date=today() - dt_days(12)) is None, (
+            "pairing without events should have no location before pairing started"
+        )
         annotated_pairing = Pairing.objects.with_location().get(pk=pairing.pk)
-        assert (
-            annotated_pairing.last_location is None
-        ), "pairing without events should have no location"
+        assert annotated_pairing.last_location is None, (
+            "pairing without events should have no location"
+        )
 
         # add an event before the pairing
         user = models.get_sentinel_user()
@@ -1687,16 +1687,16 @@ class TestPairingModel:
             entered_by=user,
             location=location,
         )
-        assert (
-            pairing.last_location() is None
-        ), "events before the pairing should not affect the location"
-        assert (
-            pairing.last_location(on_date=pairing_began_on - dt_days(2)) is None
-        ), "events before pairing should not affect location on any date"
+        assert pairing.last_location() is None, (
+            "events before the pairing should not affect the location"
+        )
+        assert pairing.last_location(on_date=pairing_began_on - dt_days(2)) is None, (
+            "events before pairing should not affect location on any date"
+        )
         annotated_pairing = Pairing.objects.with_location().get(pk=pairing.pk)
-        assert (
-            annotated_pairing.last_location is None
-        ), "events before the pairing began should not affect last_location"
+        assert annotated_pairing.last_location is None, (
+            "events before the pairing began should not affect last_location"
+        )
 
         # create an event during the pairing
         event_1 = Event.objects.create(
@@ -1706,16 +1706,16 @@ class TestPairingModel:
             entered_by=user,
             location=location,
         )
-        assert (
-            pairing.last_location() == location
-        ), "pairing location should be the location of the most recent event"
-        assert (
-            pairing.last_location(on_date=pairing_began_on) is None
-        ), "pairing location should not include events before the specified date"
+        assert pairing.last_location() == location, (
+            "pairing location should be the location of the most recent event"
+        )
+        assert pairing.last_location(on_date=pairing_began_on) is None, (
+            "pairing location should not include events before the specified date"
+        )
         annotated_pairing = Pairing.objects.with_location().get(pk=pairing.pk)
-        assert (
-            annotated_pairing.last_location == location.id
-        ), "pairing location should be the location of the most recent event"
+        assert annotated_pairing.last_location == location.id, (
+            "pairing location should be the location of the most recent event"
+        )
 
         # create a move event during the pairing - this time for the dam
         location_2 = Location.objects.get(pk=2)
@@ -1726,16 +1726,16 @@ class TestPairingModel:
             entered_by=user,
             location=location_2,
         )
-        assert (
-            pairing.last_location() == location_2
-        ), "pairing location should be the location of the most recent event"
-        assert (
-            pairing.last_location(on_date=event_1.date) == event_1.location
-        ), "pairing location on date should not include events before the specified date"
+        assert pairing.last_location() == location_2, (
+            "pairing location should be the location of the most recent event"
+        )
+        assert pairing.last_location(on_date=event_1.date) == event_1.location, (
+            "pairing location on date should not include events before the specified date"
+        )
         annotated_pairing = Pairing.objects.with_location().get(pk=pairing.pk)
-        assert (
-            annotated_pairing.last_location == location_2.id
-        ), "pairing location should be the location of the most recent event"
+        assert annotated_pairing.last_location == location_2.id, (
+            "pairing location should be the location of the most recent event"
+        )
 
     def test_pairing_last_location_on_date(self):
         # very similar to previous test but create all the events first and then
@@ -1761,21 +1761,23 @@ class TestPairingModel:
             entered_by=user,
             location=location_2,
         )
-        assert (
-            pairing.last_location(on_date=pairing_began_on - dt_days(1)) is None
-        ), "pairing location before pairing began should be None"
-        assert (
-            pairing.last_location(on_date=pairing_began_on) == location_2
-        ), "pairing location after pairing began should be last location of sire or dam"
+        assert pairing.last_location(on_date=pairing_began_on - dt_days(1)) is None, (
+            "pairing location before pairing began should be None"
+        )
+        assert pairing.last_location(on_date=pairing_began_on) == location_2, (
+            "pairing location after pairing began should be last location of sire or dam"
+        )
         # the move to location_1 when the pairing was closed is on ended_on,
         # which is excluded
-        assert (
-            pairing.last_location(on_date=pairing_ended_on) == location_2
-        ), "pairing location when pairing ended should be last location before it ended"
+        assert pairing.last_location(on_date=pairing_ended_on) == location_2, (
+            "pairing location when pairing ended should be last location before it ended"
+        )
         assert (
             pairing.last_location(on_date=pairing_ended_on + datetime.timedelta(1))
             == location_2
-        ), "pairing location after pairing ended should be last location before it ended"
+        ), (
+            "pairing location after pairing ended should be last location before it ended"
+        )
 
     def test_closed_pairing_last_location_ignores_later_events(self):
         user = models.get_sentinel_user()
@@ -1800,15 +1802,15 @@ class TestPairingModel:
             entered_by=user,
             location=other_nest,
         )
-        assert (
-            pairing.last_location() == nest
-        ), "closed pairing should report where it was, not where the birds went"
-        assert (
-            pairing.last_location(on_date=today()) == nest
-        ), "events on or after the day the pairing ended should not count"
-        assert (
-            pairing.last_location(on_date=today() - dt_days(7)) == nest
-        ), "dates during the pairing should still use events up to that date"
+        assert pairing.last_location() == nest, (
+            "closed pairing should report where it was, not where the birds went"
+        )
+        assert pairing.last_location(on_date=today()) == nest, (
+            "events on or after the day the pairing ended should not count"
+        )
+        assert pairing.last_location(on_date=today() - dt_days(7)) == nest, (
+            "dates during the pairing should still use events up to that date"
+        )
 
     def test_pairing_close_with_location(self):
         pairing = Pairing.objects.create(
@@ -1828,22 +1830,22 @@ class TestPairingModel:
         assert not pairing.active()
         sire_events = self.sire.event_set.all()
         # one event because we didn't supply a location on creation
-        assert (
-            sire_events.count() == 1
-        ), "sire should have one event from closing the pairing"
-        assert (
-            sire_events.first().date == date
-        ), "sire's event date should be the date when the pairing closed"
-        assert (
-            pairing.last_location() is None
-        ), "moves made when the pairing was closed are not part of its location"
+        assert sire_events.count() == 1, (
+            "sire should have one event from closing the pairing"
+        )
+        assert sire_events.first().date == date, (
+            "sire's event date should be the date when the pairing closed"
+        )
+        assert pairing.last_location() is None, (
+            "moves made when the pairing was closed are not part of its location"
+        )
         dam_events = self.dam.event_set.all()
-        assert (
-            dam_events.count() == 1
-        ), "dam should have one event from closing the pairing"
-        assert (
-            dam_events.first().date == date
-        ), "dam's event date should be the date when the pairing closed"
+        assert dam_events.count() == 1, (
+            "dam should have one event from closing the pairing"
+        )
+        assert dam_events.first().date == date, (
+            "dam's event date should be the date when the pairing closed"
+        )
         with pytest.raises(ValueError):
             pairing.close(
                 ended_on=date,
@@ -1865,13 +1867,13 @@ class TestPairingModel:
         )
         assert not pairing.active()
         sire_events = self.sire.event_set.all()
-        assert (
-            sire_events.count() == 0
-        ), "sire should not have any events after closing without a location"
+        assert sire_events.count() == 0, (
+            "sire should not have any events after closing without a location"
+        )
         dam_events = self.dam.event_set.all()
-        assert (
-            dam_events.count() == 0
-        ), "dam should not have any events after closing pairing without a location"
+        assert dam_events.count() == 0, (
+            "dam should not have any events after closing pairing without a location"
+        )
         with pytest.raises(ValueError):
             pairing.close(
                 ended_on=date,
@@ -1966,12 +1968,12 @@ class TestLocationModel:
     def test_location_birds_on_date(self):
         location_1 = Location.objects.get(pk=2)
         location_2 = Location.objects.get(pk=1)
-        assert (
-            not location_1.birds().exists()
-        ), "no birds should exist in location at start of test"
-        assert (
-            not location_2.birds().exists()
-        ), "no birds should exist in location at start of test"
+        assert not location_1.birds().exists(), (
+            "no birds should exist in location at start of test"
+        )
+        assert not location_2.birds().exists(), (
+            "no birds should exist in location at start of test"
+        )
 
         species = Species.objects.get(pk=1)
         user = models.get_sentinel_user()
@@ -1996,27 +1998,27 @@ class TestLocationModel:
         )
 
         assert not location_1.birds().exists(), "bird should not be in location 1 today"
-        assert Counter(location_2.birds()) == Counter(
-            [bird]
-        ), "bird should be in location 2 today"
-        assert not location_1.birds(
-            on_date=yesterday
-        ).exists(), "bird should not be in location 1 yesterday"
-        assert Counter(location_2.birds(on_date=yesterday)) == Counter(
-            [bird]
-        ), "bird should be in location 2 yesterday"
-        assert Counter(location_1.birds(on_date=last_week)) == Counter(
-            [bird]
-        ), "bird should be in location 1 last week"
-        assert not location_2.birds(
-            on_date=last_week
-        ).exists(), "bird should not be in location 2 last week"
+        assert Counter(location_2.birds()) == Counter([bird]), (
+            "bird should be in location 2 today"
+        )
+        assert not location_1.birds(on_date=yesterday).exists(), (
+            "bird should not be in location 1 yesterday"
+        )
+        assert Counter(location_2.birds(on_date=yesterday)) == Counter([bird]), (
+            "bird should be in location 2 yesterday"
+        )
+        assert Counter(location_1.birds(on_date=last_week)) == Counter([bird]), (
+            "bird should be in location 1 last week"
+        )
+        assert not location_2.birds(on_date=last_week).exists(), (
+            "bird should not be in location 2 last week"
+        )
 
     def test_location_birds_on_date_with_events(self):
         location_1 = Location.objects.get(pk=2)
-        assert (
-            not location_1.birds().exists()
-        ), "no birds should exist in location at start of test"
+        assert not location_1.birds().exists(), (
+            "no birds should exist in location at start of test"
+        )
         species = Species.objects.get(pk=1)
         user = models.get_sentinel_user()
         last_week = today() - dt_days(7)
@@ -2038,25 +2040,25 @@ class TestLocationModel:
             location=location_1,
         )
         assert location_1.birds().exists(), "bird should be in location 1 today"
-        assert location_1.birds(
-            yesterday
-        ).exists(), "bird should be in location 1 yesterday"
-        assert location_1.birds(
-            last_week
-        ).exists(), "bird should be in location 1 one week ago"
+        assert location_1.birds(yesterday).exists(), (
+            "bird should be in location 1 yesterday"
+        )
+        assert location_1.birds(last_week).exists(), (
+            "bird should be in location 1 one week ago"
+        )
         # check that age group calculations still work as expected
         lh = location_1.birds(last_week).first().history
-        assert (
-            lh.age_group(last_week) is None
-        ), "bird age group should be None after laid event"
+        assert lh.age_group(last_week) is None, (
+            "bird age group should be None after laid event"
+        )
         lh = location_1.birds(yesterday).first().history
-        assert (
-            lh.age_group(yesterday) == "hatchling"
-        ), "bird age group should be 'hatchling' after hatch event"
+        assert lh.age_group(yesterday) == "hatchling", (
+            "bird age group should be 'hatchling' after hatch event"
+        )
         lh = location_1.birds().first().history
-        assert (
-            lh.age_group() == "hatchling"
-        ), "bird age group should be 'hatchling' on today"
+        assert lh.age_group() == "hatchling", (
+            "bird age group should be 'hatchling' on today"
+        )
 
 
 @pytest.mark.usefixtures("starter_kit")
@@ -2134,16 +2136,16 @@ class TestMeasurementModel:
             animal=bird, status=status_2, date=today(), entered_by=user
         )
 
-        assert Counter(bird.measurements()) == Counter(
-            []
-        ), "measurement list: no measurements, today"
+        assert Counter(bird.measurements()) == Counter([]), (
+            "measurement list: no measurements, today"
+        )
 
         measurement_1_1 = Measurement.objects.create(
             type=measure_1, event=event_1, value=15.0
         )
-        assert Counter(bird.measurements()) == Counter(
-            [measurement_1_1]
-        ), "measurement list: one measure, one date, today"
+        assert Counter(bird.measurements()) == Counter([measurement_1_1]), (
+            "measurement list: one measure, one date, today"
+        )
 
         measurement_2_2 = Measurement.objects.create(
             type=measure_2, event=event_2, value=10.3
@@ -2159,14 +2161,17 @@ class TestMeasurementModel:
         assert Counter(bird.measurements()) == Counter(
             [measurement_1_1, measurement_2_2]
         ), "measurement list: two measures, two dates, one repeated, today"
-        assert (
-            Counter(bird.measurements(on_date=event_1.date))
-            == Counter([measurement_1_1, measurement_2_1])
-        ), "measurement list: two measures, two dates, one repeated, as of earlier event"
+        assert Counter(bird.measurements(on_date=event_1.date)) == Counter(
+            [measurement_1_1, measurement_2_1]
+        ), (
+            "measurement list: two measures, two dates, one repeated, as of earlier event"
+        )
 
-        assert (
-            Counter(bird.measurements(on_date=event_1.date - dt_days(1))) == Counter([])
-        ), "measurement list, two measures, two dates, one repeated, as of before any measurements"
+        assert Counter(bird.measurements(on_date=event_1.date - dt_days(1))) == Counter(
+            []
+        ), (
+            "measurement list, two measures, two dates, one repeated, as of before any measurements"
+        )
 
 
 @pytest.mark.django_db

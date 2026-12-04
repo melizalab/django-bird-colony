@@ -1001,16 +1001,16 @@ class TestEventFormView:
         assert response.status_code == 302
         assertRedirects(response, reverse("birds:animal", args=[self.animal.uuid]))
         assert self.animal.event_set.count() == 2
-        assert (
-            self.animal.measurements().count() == 1
-        ), "wrong number of latest measurements for the animal"
+        assert self.animal.measurements().count() == 1, (
+            "wrong number of latest measurements for the animal"
+        )
         event = self.animal.event_set.latest()
-        assert (
-            event.measurements.count() == 1
-        ), "wrong number of measurements associated with the event"
-        assert (
-            event.measurements.first().value == 20.0
-        ), "not the expected measurement value"
+        assert event.measurements.count() == 1, (
+            "wrong number of measurements associated with the event"
+        )
+        assert event.measurements.first().value == 20.0, (
+            "not the expected measurement value"
+        )
 
     def test_edit_event(self):
         event = self.animal.event_set.first()
