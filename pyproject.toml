@@ -50,7 +50,8 @@ dev = [
     "pytest-django>=4.9.0",
     "ruff>=0.7.0",
     "pytest-dotenv>=0.5.2",
-    "django-stubs>=5.2",
+    "django-stubs>=6.1.2",
+    "ty>=1.1.0",
 ]
 
 postgres = [
