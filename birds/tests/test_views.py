@@ -1081,6 +1081,84 @@ class TestEventFormView:
         assert self.animal.event_set.count() == 1
         assert self.animal.measurements().count() == 0
 
+    def test_rejects_invalid_event_form(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        response = self.client.post(
+            reverse("birds:event_entry", args=[self.animal.uuid]),
+            {
+                "date": "",
+                "status": models.get_birth_event_type().pk,
+                "measurements-TOTAL_FORMS": 1,
+                "measurements-INITIAL_FORMS": 1,
+                "measurements-0-type": 1,
+                "measurements-0-value": 20.0,
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/event_entry.html")
+        assert "date" in response.context["form"].errors
+        # the measurements are shown as entered
+        assert response.context["measurements"].forms[0]["value"].value() == "20.0"
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 0
+
+    def test_rejects_invalid_event_form_without_measurements(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        response = self.client.post(
+            reverse("birds:event_entry", args=[self.animal.uuid]),
+            {"date": "", "status": models.get_birth_event_type().pk},
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/event_entry.html")
+        assert "date" in response.context["form"].errors
+        assert self.animal.event_set.count() == 1
+
+    def test_rejects_invalid_measurement(self):
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        response = self.client.post(
+            reverse("birds:event_entry", args=[self.animal.uuid]),
+            {
+                "date": today(),
+                "status": Status.objects.get(name=models.NOTE_EVENT_NAME).pk,
+                "entered_by": self.test_user1.pk,
+                "measurements-TOTAL_FORMS": 1,
+                "measurements-INITIAL_FORMS": 1,
+                "measurements-0-type": 1,
+                "measurements-0-value": "not a number",
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/event_entry.html")
+        assert "value" in response.context["measurements"].forms[0].errors
+        assert self.animal.event_set.count() == 1
+        assert self.animal.measurements().count() == 0
+
+    def test_cannot_edit_event_with_invalid_measurement(self):
+        event = self.animal.event_set.first()
+        measure = Measure.objects.get(pk=1)
+        _ = Measurement.objects.create(event=event, type=measure, value=15.0)
+        self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
+        response = self.client.post(
+            reverse("birds:event_entry", args=[event.id]),
+            {
+                "date": event.date,
+                "status": event.status.pk,
+                "location": event.location.pk,
+                "entered_by": self.test_user1.pk,
+                "description": "edited with a bad measurement",
+                "measurements-TOTAL_FORMS": 1,
+                "measurements-INITIAL_FORMS": 1,
+                "measurements-0-type": 1,
+                "measurements-0-value": "not a number",
+            },
+        )
+        assert response.status_code == 200
+        assertTemplateUsed(response, "birds/event_entry.html")
+        assert "value" in response.context["measurements"].forms[0].errors
+        event.refresh_from_db()
+        assert event.description != "edited with a bad measurement"
+        assert event.measurements.get().value == 15.0
+
 
 class BasePairingTest:
     @pytest.fixture(autouse=True)
@@ -1851,38 +1929,6 @@ class TestViewPinnedBugs:
 
     def login(self):
         self.client.login(username="testuser1", password="1X<ISRUkw+tuK")
-
-    @pytest.mark.pinned_bug("event_entry crashes when the posted event form is invalid")
-    def test_invalid_event_form(self):
-        self.login()
-        # BUG: should re-render the form with errors
-        with pytest.raises(UnboundLocalError):
-            self.client.post(
-                reverse("birds:event_entry", args=[self.sire.uuid]),
-                {"date": "", "status": models.get_birth_event_type().pk},
-            )
-
-    @pytest.mark.pinned_bug("event_entry silently drops invalid measurements")
-    def test_invalid_measurement_is_dropped(self):
-        n_events = self.sire.event_set.count()
-        self.login()
-        response = self.client.post(
-            reverse("birds:event_entry", args=[self.sire.uuid]),
-            {
-                "date": today(),
-                "status": Status.objects.get(name=models.NOTE_EVENT_NAME).pk,
-                "entered_by": self.test_user1.pk,
-                "measurements-TOTAL_FORMS": 1,
-                "measurements-INITIAL_FORMS": 1,
-                "measurements-0-type": 1,
-                "measurements-0-value": "not a number",
-            },
-        )
-        # BUG: the event is saved but the measurement is discarded without an
-        # error shown to the user
-        assertRedirects(response, reverse("birds:animal", args=[self.sire.uuid]))
-        assert self.sire.event_set.count() == n_events + 1
-        assert self.sire.measurements().count() == 0
 
     @pytest.mark.pinned_bug("PairingFilter active/description refer to missing fields")
     @pytest.mark.parametrize("query", [{"active": "True"}, {"description": "x"}])

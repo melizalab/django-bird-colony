@@ -58,6 +58,12 @@ Fixed
   a later one was accepted.
 * Editing an event requires logging in. The edit page could be used to change
   events without logging in.
+* The event form shows its errors again instead of failing with a server error
+  when the event is invalid.
+* The event form no longer saves an event when one of its measurements is
+  invalid, which silently discarded the measurement. The form is shown again
+  with the error, and nothing is saved until the event and its measurements
+  are all valid.
 
 0.15.0
 -------------------

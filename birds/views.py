@@ -8,10 +8,12 @@ from collections import Counter, defaultdict
 from itertools import groupby
 
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Prefetch, Q, Window
 from django.db.models.functions import RowNumber
 from django.db.utils import IntegrityError
 from django.forms import ValidationError, formset_factory
+from django.forms.formsets import TOTAL_FORM_COUNT
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -425,42 +427,52 @@ def event_entry(request, event: int | None = None, animal: str | None = None):
         action = reverse("birds:event_entry", kwargs={"animal": animal.uuid})
 
     MeasurementFormSet = formset_factory(MeasurementForm, extra=0, can_delete=False)
+    if event:
+        initial_data = [
+            {"type": measure, "value": measure.measurement_value}
+            for measure in event.measures()
+        ]
+    else:
+        initial_data = [
+            {"type": measure, "value": None} for measure in Measure.objects.all()
+        ]
+    event_types = Status.objects.all().order_by("-removes", "-adds", "name")
 
     if request.method == "POST":
-        if form.is_valid():
-            if event:
-                form.save()
-            else:
-                event = form.save(commit=False)
-                event.animal = animal
-                event.save()
+        # a post without the measurement fields (e.g. from a script) leaves the
+        # measurements unchanged
+        if f"measurements-{TOTAL_FORM_COUNT}" in request.POST:
             formset = MeasurementFormSet(request.POST, prefix="measurements")
-            if formset.is_valid():
-                for measurement_form in formset:
-                    value = measurement_form.cleaned_data["value"]
-                    measure = measurement_form.cleaned_data["type"]
-                    if value is None:
-                        Measurement.objects.filter(event=event, type=measure).delete()
-                    else:
-                        Measurement.objects.update_or_create(
-                            event=event, type=measure, defaults={"value": value}
-                        )
-
+        else:
+            formset = MeasurementFormSet(initial=initial_data, prefix="measurements")
+        # nothing is saved unless the event and the measurements are all valid
+        if form.is_valid() and (not formset.is_bound or formset.is_valid()):
+            with transaction.atomic():
+                if event:
+                    form.save()
+                else:
+                    event = form.save(commit=False)
+                    event.animal = animal
+                    event.save()
+                if formset.is_bound:
+                    for measurement_form in formset:
+                        value = measurement_form.cleaned_data["value"]
+                        measure = measurement_form.cleaned_data["type"]
+                        if value is None:
+                            Measurement.objects.filter(
+                                event=event, type=measure
+                            ).delete()
+                        else:
+                            Measurement.objects.update_or_create(
+                                event=event, type=measure, defaults={"value": value}
+                            )
             return HttpResponseRedirect(reverse("birds:animal", args=(animal.pk,)))
     else:
         if event:
             form.initial["entered_by"] = event.entered_by
-            initial_data = [
-                {"type": measure, "value": measure.measurement_value}
-                for measure in event.measures()
-            ]
         else:
             form.initial["entered_by"] = request.user
-            initial_data = [
-                {"type": measure, "value": None} for measure in Measure.objects.all()
-            ]
         formset = MeasurementFormSet(initial=initial_data, prefix="measurements")
-        event_types = Status.objects.all().order_by("-removes", "-adds", "name")
 
     return render(
         request,
